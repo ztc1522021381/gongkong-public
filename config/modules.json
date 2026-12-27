@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "modules": {
+    "plc": {
+      "tier": "core",
+      "label": "PLC 离线安全验收（IEC 61131-3 ST）",
+      "enabled": true,
+      "description": "第一尖刀核心模块：ST 静态审查、确定性仿真、规则四态、PDF 验收报告与 TIA .scl/点表"
+    },
+    "embedded": {
+      "tier": "addon",
+      "label": "嵌入式固件验收（STM32 / Renode）",
+      "enabled": true,
+      "description": "第二主力模块：静态检查、原生单测、Renode 离线仿真与真机烧录审批单"
+    },
+    "comsol": {
+      "tier": "addon",
+      "label": "COMSOL 多物理场仿真（选配）",
+      "enabled": false,
+      "description": "行业选配扩展：需本机安装 COMSOL Multiphysics 与授权 .mph 目录"
+    },
+    "chip_eda": {
+      "tier": "lab",
+      "label": "Chip EDA 数字验证（实验室）",
+      "enabled": false,
+      "description": "实验性扩展：需 Docker 与 Verilator / Yosys 工具链"
+    },
+    "chem": {
+      "tier": "lab",
+      "label": "化工工艺扩展（实验室）",
+      "enabled": false,
+      "description": "实验性扩展：默认隐藏，仅在开启扩展开关后展示"
+    }
+  }
+}

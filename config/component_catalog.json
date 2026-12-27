@@ -1,0 +1,96 @@
+{
+  "schema_version": 1,
+  "note": "通用 IEC / 工业与嵌入式标准器件速查索引（原创整理，仅含公开通用电气与接口规范，不含任何第三方厂商专有目录或图片）。",
+  "items": [
+    {
+      "code": "IEC-PSU-24V",
+      "category": "电源",
+      "iec_ref": "G / U",
+      "name": "DIN 导轨 24V DC 开关电源",
+      "spec": "输入 AC 100–240V · 输出 DC 24V / 2.5–10A · 过流/短路保护",
+      "terminals": "L / N / PE | +V / +V / -V / -V",
+      "check": "上电前核对极性与隔离压降，主控与感性负载建议分路供电。"
+    },
+    {
+      "code": "IEC-ESTOP-NC",
+      "category": "安全",
+      "iec_ref": "SB / S",
+      "name": "急停蘑菇头按钮（双常闭 NC）",
+      "spec": "机械自锁旋转复位 · 强制断开触点 · 推荐双通道监控",
+      "terminals": "11-12 (NC1) | 21-22 (NC2)",
+      "check": "安全急停必须接入硬件安全回路或常闭输入，严禁仅靠软件常开逻辑。"
+    },
+    {
+      "code": "IEC-KM-AC",
+      "category": "执行",
+      "iec_ref": "KM",
+      "name": "交流接触器（24V DC 线圈）",
+      "spec": "线圈 DC 24V（建议配续流保护）· 主触点 3P · 辅助 NO/NC 反馈",
+      "terminals": "A1 / A2 | L1-T1 / L2-T2 / L3-T3 | 13-14 (NO) / 21-22 (NC)",
+      "check": "正反转必须硬件常闭互锁 + 软件联锁双重保护，并接入触点回读检查。"
+    },
+    {
+      "code": "IEC-KA-RLY",
+      "category": "执行",
+      "iec_ref": "KA / K",
+      "name": "超薄中间继电器（隔离放大）",
+      "spec": "线圈 DC 24V · 触点 1CO / 2CO · LED 状态指示与续流二极管",
+      "terminals": "A1(+) / A2(-) | COM / NO / NC",
+      "check": "PLC 晶体管输出驱动大感性负载时务必加中间继电器隔离。"
+    },
+    {
+      "code": "IEC-OPTO-IO",
+      "category": "接口",
+      "iec_ref": "U / K",
+      "name": "光电隔离输入/输出模块",
+      "spec": "3.3V/5V MCU ↔ 24V 工业信号电平转换 · 隔离耐压 ≥ 2.5kV",
+      "terminals": "VCC / GND / INx ↔ COM / OUTx",
+      "check": "核对源型（PNP）/ 漏型（NPN）接线方式，避免公共端接反烧毁通道。"
+    },
+    {
+      "code": "IEC-SENS-420",
+      "category": "传感",
+      "iec_ref": "B / BT",
+      "name": "4–20mA 工业模拟量变送器",
+      "spec": "二线制/三线制 · 液位/压力/温度通用标准电流环",
+      "terminals": "V+ / I_OUT（或 + / - 串联采样电阻 250Ω → 1–5V）",
+      "check": "在 PLC/ST 中需做断线检测（< 3.5mA）与量程越限保护。"
+    },
+    {
+      "code": "EMB-STM32F4",
+      "category": "主控",
+      "iec_ref": "U",
+      "name": "STM32F4 系列开发板（ARM Cortex-M4）",
+      "spec": "3.3V 逻辑 · 浮点单元 · 多路 UART / SPI / I2C / PWM / ADC",
+      "terminals": "SWDIO / SWCLK / NRST / 3V3 / GND | PA9-PA10 (USART1)",
+      "check": "核对 BOOT0 下拉、NRST 滤波电容与外部晶振负载，SWD 避免复用冲突。"
+    },
+    {
+      "code": "EMB-STM32H7",
+      "category": "主控",
+      "iec_ref": "U",
+      "name": "STM32H7 双核/高性能控制器",
+      "spec": "3.3V 逻辑 · 高速外设 · 适合实时控制与边缘协议网关",
+      "terminals": "SWD / JTAG | Ethernet RMII | CAN-FD | USB",
+      "check": "烧录前核对 DBGMCU_IDCODE（0x5C001000）与目标电压，严禁盲烧。"
+    },
+    {
+      "code": "EMB-STLINK",
+      "category": "调试",
+      "iec_ref": "J / X",
+      "name": "SWD 调试探针（ST-Link 兼容）",
+      "spec": "USB → SWDIO / SWCLK / NRST / GND · 支持在线调试与烧录",
+      "terminals": "1:3V3 | 2:SWCLK | 3:GND | 4:SWDIO | 5:NRST",
+      "check": "连接目标板前先共地确认电压；真机烧录必须通过 L2 审批并保留原固件备份。"
+    },
+    {
+      "code": "EMB-UART-USB",
+      "category": "调试",
+      "iec_ref": "J / U",
+      "name": "USB 转 TTL 串口调试桥",
+      "spec": "3.3V/5V 可选 · 交叉接法 TX↔RX · 建议带 ESD/隔离保护",
+      "terminals": "TXD → MCU_RX | RXD ← MCU_TX | GND ↔ GND",
+      "check": "严禁将 5V 串口电平直接接入 3.3V 非耐压引脚；日志采集优先用只读模式。"
+    }
+  ]
+}

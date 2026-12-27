@@ -1,0 +1,52 @@
+# gongkong 企业内网私有化部署编排模板（v1.1 商用基线）
+# 使用前请复制 deploy/.env.intranet.example 为 deploy/.env.intranet 并填写真实配置：
+#   docker compose -f deploy/docker-compose.yml --env-file deploy/.env.intranet up -d
+
+services:
+  gongkong-web:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.web
+    image: gongkong-web:0.18.7
+    container_name: gongkong-web
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 4g
+    pids_limit: 256
+    env_file:
+      - path: .env.intranet
+        required: false
+    environment:
+      GK_DEPLOY_MODE: "${GK_DEPLOY_MODE:-intranet}"
+      DSH_AUTH: "${DSH_AUTH:-required}"
+      DSH_ALLOWED_HOSTS: "${DSH_ALLOWED_HOSTS:-gongkong.internal}"
+      DSH_TRUSTED_PROXIES: "${DSH_TRUSTED_PROXIES:-172.18.0.1}"
+      DSH_TRUST_PROXY: "${DSH_TRUST_PROXY:-1}"
+      GK_ALLOW_ROLE_SWITCH: "0"
+      GK_PLC_EXE: "${GK_PLC_EXE:-/opt/compiler/plc}"
+      GK_COMPILER_SHA256: "${GK_COMPILER_SHA256:-}"
+      GK_NOTIFY_WEBHOOK_URL: "${GK_NOTIFY_WEBHOOK_URL:-}"
+      GK_NOTIFY_PROVIDER: "${GK_NOTIFY_PROVIDER:-wecom}"
+    ports:
+      # 建议生产环境前置 nginx/HTTPS 反向代理，仅绑定内网回环端口
+      - "${GONGKONG_BIND:-127.0.0.1:7860}:7860"
+    volumes:
+      - gongkong-out:/app/out
+      - gongkong-config:/app/config
+      - gongkong-projects:/app/projects
+      # 可选：挂载独立 LGPL/GPL 外部 ST 编译器目录（Linux 版 plc）
+      # - /opt/gongkong-compiler:/opt/compiler:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:7860/healthz', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+volumes:
+  gongkong-out:
+  gongkong-config:
+  gongkong-projects:

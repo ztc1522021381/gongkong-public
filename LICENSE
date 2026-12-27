@@ -1,0 +1,39 @@
+License Boundary Notice / 许可证边界声明
+
+Unless otherwise stated in a subdirectory, all source files in this repository
+EXCEPT the `gk_pro/` directory are licensed under the MIT License below.
+
+The `gk_pro/` directory and all compiled binaries contained therein (*.pyd, *.so)
+are NOT covered by the MIT License. They are governed exclusively by the
+proprietary commercial license located at `gk_pro/LICENSE`.
+For commercial licensing, enterprise support, site deployment, or custom
+integration, please contact the copyright holder.
+
+除 `gk_pro/` 目录外，本仓库其余源码适用下方 MIT 许可证。
+`gk_pro/` 目录及其全部编译二进制产物（*.pyd、*.so）不适用 MIT 许可证，
+而独立适用 `gk_pro/LICENSE` 中的专有商业许可。如需商业授权、企业支持、
+多机/站点部署或定制集成，请联系版权方洽谈。
+
+-------------------------------------------------------------------------------
+
+MIT License
+
+Copyright (c) 2026 赵天诚
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

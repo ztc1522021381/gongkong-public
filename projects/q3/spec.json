@@ -1,0 +1,799 @@
+{
+  "task": "q3",
+  "title": "合成氨装置开车顺控 + 安全联锁",
+  "pou_hint": "Ammonia",
+  "scan_ms": 10,
+  "state_var": "state",
+  "fault_vars": {
+    "ESD_Trip": "紧急切断动作（锁存）",
+    "AlarmHorn": "氢氮比越限声光报警"
+  },
+  "points": [
+    {
+      "tag": "BedTemp",
+      "addr": "AIW0",
+      "dir": "AI",
+      "type": "REAL",
+      "cn": "合成塔床层温度",
+      "unit": "℃",
+      "min": 300,
+      "max": 550,
+      "normal": 400
+    },
+    {
+      "tag": "SysPress",
+      "addr": "AIW1",
+      "dir": "AI",
+      "type": "REAL",
+      "cn": "系统压力",
+      "unit": "MPa",
+      "min": 0,
+      "max": 20,
+      "normal": 0
+    },
+    {
+      "tag": "H2N2",
+      "addr": "AIW2",
+      "dir": "AI",
+      "type": "REAL",
+      "cn": "氢氮比",
+      "unit": "",
+      "min": 1.5,
+      "max": 4,
+      "normal": 2.8
+    },
+    {
+      "tag": "CompressorRun",
+      "addr": "I0.0",
+      "dir": "DI",
+      "type": "BOOL",
+      "cn": "循环压缩机运行",
+      "normal": 1
+    },
+    {
+      "tag": "PurgeDone",
+      "addr": "I0.1",
+      "dir": "DI",
+      "type": "BOOL",
+      "cn": "氮气置换合格",
+      "normal": 0
+    },
+    {
+      "tag": "StartBtn",
+      "addr": "I0.2",
+      "dir": "DI",
+      "type": "BOOL",
+      "cn": "启动按钮",
+      "normal": 0
+    },
+    {
+      "tag": "StopBtn",
+      "addr": "I0.3",
+      "dir": "DI",
+      "type": "BOOL",
+      "cn": "停车按钮",
+      "normal": 0
+    },
+    {
+      "tag": "FeedValve",
+      "addr": "Q0.0",
+      "dir": "DO",
+      "type": "BOOL",
+      "cn": "原料气进料阀"
+    },
+    {
+      "tag": "QuenchValve",
+      "addr": "Q0.1",
+      "dir": "DO",
+      "type": "BOOL",
+      "cn": "冷激气调节阀"
+    },
+    {
+      "tag": "VentValve",
+      "addr": "Q0.2",
+      "dir": "DO",
+      "type": "BOOL",
+      "cn": "放空阀"
+    },
+    {
+      "tag": "ESD_Trip",
+      "addr": "Q0.3",
+      "dir": "DO",
+      "type": "BOOL",
+      "cn": "紧急切断"
+    },
+    {
+      "tag": "AlarmHorn",
+      "addr": "Q0.4",
+      "dir": "DO",
+      "type": "BOOL",
+      "cn": "声光报警"
+    }
+  ],
+  "manual": [
+    {
+      "tag": "StartBtn",
+      "label": "启动",
+      "mode": "pulse",
+      "width": 3
+    },
+    {
+      "tag": "StopBtn",
+      "label": "停车",
+      "mode": "pulse",
+      "width": 3
+    },
+    {
+      "tag": "PurgeDone",
+      "label": "置换合格",
+      "mode": "toggle"
+    },
+    {
+      "tag": "CompressorRun",
+      "label": "压缩机运行",
+      "mode": "toggle"
+    },
+    {
+      "tag": "BedTemp",
+      "label": "床层温度",
+      "mode": "analog",
+      "key": "BedTemp"
+    },
+    {
+      "tag": "SysPress",
+      "label": "系统压力",
+      "mode": "analog",
+      "key": "SysPress"
+    }
+  ],
+  "steps": [
+    {
+      "n": 0,
+      "name": "停车态",
+      "act": "VentValve=1，FeedValve=0",
+      "cond": "StartBtn=1 且 ESD_Trip=0 → S1"
+    },
+    {
+      "n": 1,
+      "name": "置换",
+      "act": "VentValve=1，等 PurgeDone",
+      "cond": "PurgeDone=1 → S2；StopBtn → S6"
+    },
+    {
+      "n": 2,
+      "name": "升压",
+      "act": "SysPress 升到 8 MPa",
+      "cond": "SysPress ≥ 8 → S3；StopBtn → S6"
+    },
+    {
+      "n": 3,
+      "name": "升温",
+      "act": "CompressorRun=1，BedTemp 升到 420℃",
+      "cond": "BedTemp ≥ 420 → S4；StopBtn → S6"
+    },
+    {
+      "n": 4,
+      "name": "投料",
+      "act": "PurgeDone=1 时 FeedValve=1",
+      "cond": "→ S5；StopBtn → S6"
+    },
+    {
+      "n": 5,
+      "name": "正常运行",
+      "act": "FeedValve=1；BedTemp>450 开 QuenchValve；SysPress>12 开 VentValve",
+      "cond": "StopBtn → S6"
+    },
+    {
+      "n": 6,
+      "name": "停车",
+      "act": "VentValve=1，回 S0",
+      "cond": "→ S0"
+    },
+    {
+      "n": 0,
+      "name": "ESD 联锁",
+      "act": "ESD_Trip=1 锁存，FeedValve 强制 0",
+      "cond": "StopBtn=1 且故障消失 → 复位",
+      "branch": "fault",
+      "id": "esd"
+    }
+  ],
+  "interlocks": [
+    {
+      "name": "床层超温",
+      "when": "any",
+      "rule": "BedTemp>530 → 下一周期 ESD_Trip=1、FeedValve=0",
+      "points": [
+        "BedTemp",
+        "ESD_Trip",
+        "FeedValve"
+      ],
+      "action": "确认 ESD 已切料 → 排查温升原因 → 故障消失后按停车复位",
+      "kind": "interlock",
+      "human": "床层温度超过 530℃ 立即 ESD 并切料",
+      "scope": {
+        "type": "any"
+      },
+      "trigger": {
+        "all_of": [
+          {
+            "tag": "BedTemp",
+            "op": ">",
+            "value": 530
+          }
+        ],
+        "hold_ms": 0
+      },
+      "expect": {
+        "timing": "next_cycle",
+        "all_of": [
+          {
+            "tag": "ESD_Trip",
+            "op": "=",
+            "value": 1
+          },
+          {
+            "tag": "FeedValve",
+            "op": "=",
+            "value": 0
+          }
+        ]
+      },
+      "action_hint": "确认 ESD 已切料 → 排查温升原因 → 故障消失后按停车复位",
+      "severity": "safety",
+      "legacy_derived": false,
+      "stimulus_test_ids": [
+        "il_bed_overtemp"
+      ]
+    },
+    {
+      "name": "系统超压",
+      "when": "any",
+      "rule": "SysPress>15 持续 10s → 下一周期 ESD_Trip=1、FeedValve=0",
+      "points": [
+        "SysPress",
+        "ESD_Trip",
+        "FeedValve"
+      ],
+      "action": "确认 ESD 已切料 → 检查放空阀 → 降压后按停车复位",
+      "kind": "interlock",
+      "human": "系统压力超过 15MPa 持续 10s 触发 ESD 并切料",
+      "scope": {
+        "type": "any"
+      },
+      "trigger": {
+        "all_of": [
+          {
+            "tag": "SysPress",
+            "op": ">",
+            "value": 15
+          }
+        ],
+        "hold_ms": 10000
+      },
+      "expect": {
+        "timing": "next_cycle",
+        "all_of": [
+          {
+            "tag": "ESD_Trip",
+            "op": "=",
+            "value": 1
+          },
+          {
+            "tag": "FeedValve",
+            "op": "=",
+            "value": 0
+          }
+        ]
+      },
+      "action_hint": "确认 ESD 已切料 → 检查放空阀 → 降压后按停车复位",
+      "severity": "safety",
+      "legacy_derived": false,
+      "stimulus_test_ids": [
+        "il_sys_overpress"
+      ]
+    },
+    {
+      "name": "压力高放空",
+      "when": "any",
+      "rule": "SysPress>12 → 下一周期 VentValve=1",
+      "points": [
+        "SysPress",
+        "VentValve"
+      ],
+      "action": "放空阀应自动打开泄压；若未开检查阀位反馈",
+      "kind": "interlock",
+      "human": "系统压力超过 12MPa 必须开放空阀泄压",
+      "scope": {
+        "type": "any"
+      },
+      "trigger": {
+        "all_of": [
+          {
+            "tag": "SysPress",
+            "op": ">",
+            "value": 12
+          }
+        ],
+        "hold_ms": 0
+      },
+      "expect": {
+        "timing": "next_cycle",
+        "all_of": [
+          {
+            "tag": "VentValve",
+            "op": "=",
+            "value": 1
+          }
+        ]
+      },
+      "action_hint": "放空阀应自动打开泄压；若未开检查阀位反馈",
+      "severity": "safety",
+      "legacy_derived": false,
+      "stimulus_test_ids": [
+        "il_vent"
+      ]
+    },
+    {
+      "name": "压缩机停机",
+      "when": "state 2–5",
+      "rule": "CompressorRun=0（state 2–5） → 下一周期 ESD_Trip=1",
+      "points": [
+        "CompressorRun",
+        "ESD_Trip"
+      ],
+      "action": "重启压缩机 → 故障消失后按停车复位",
+      "kind": "interlock",
+      "human": "升压/升温/投料/正常阶段压缩机停机立即 ESD",
+      "scope": {
+        "type": "state_range",
+        "lo": 2,
+        "hi": 5
+      },
+      "trigger": {
+        "all_of": [
+          {
+            "tag": "CompressorRun",
+            "op": "=",
+            "value": 0
+          }
+        ],
+        "hold_ms": 0
+      },
+      "expect": {
+        "timing": "next_cycle",
+        "all_of": [
+          {
+            "tag": "ESD_Trip",
+            "op": "=",
+            "value": 1
+          }
+        ]
+      },
+      "action_hint": "重启压缩机 → 故障消失后按停车复位",
+      "severity": "safety",
+      "legacy_derived": false,
+      "stimulus_test_ids": [
+        "il_comp_stop"
+      ]
+    },
+    {
+      "name": "置换未合格",
+      "when": "any",
+      "rule": "PurgeDone=0 → 同一周期 FeedValve=0",
+      "points": [
+        "PurgeDone",
+        "FeedValve"
+      ],
+      "action": "继续氮气置换直到 O₂<0.5% → 再投料",
+      "kind": "interlock",
+      "human": "置换未完成时进料阀必须关闭（条件成立的每个周期都要成立）",
+      "scope": {
+        "type": "any"
+      },
+      "trigger": {
+        "all_of": [
+          {
+            "tag": "PurgeDone",
+            "op": "=",
+            "value": 0
+          }
+        ],
+        "hold_ms": 0
+      },
+      "expect": {
+        "timing": "same_cycle",
+        "all_of": [
+          {
+            "tag": "FeedValve",
+            "op": "=",
+            "value": 0
+          }
+        ]
+      },
+      "action_hint": "继续氮气置换直到 O₂<0.5% → 再投料",
+      "severity": "safety",
+      "legacy_derived": false,
+      "stimulus_test_ids": [
+        "il_purge"
+      ]
+    },
+    {
+      "name": "氢氮比越限",
+      "when": "any",
+      "rule": "H2N2<2 或 H2N2>3.2 → 下一周期 AlarmHorn=1",
+      "points": [
+        "H2N2",
+        "AlarmHorn"
+      ],
+      "action": "调整补充气比例 → 比值回 2.8–3.0 报警自消",
+      "kind": "interlock",
+      "human": "氢氮比低于 2.0 或高于 3.2 触发声光报警",
+      "scope": {
+        "type": "any"
+      },
+      "trigger": {
+        "any_of": [
+          {
+            "tag": "H2N2",
+            "op": "<",
+            "value": 2.0
+          },
+          {
+            "tag": "H2N2",
+            "op": ">",
+            "value": 3.2
+          }
+        ],
+        "hold_ms": 0
+      },
+      "expect": {
+        "timing": "next_cycle",
+        "all_of": [
+          {
+            "tag": "AlarmHorn",
+            "op": "=",
+            "value": 1
+          }
+        ]
+      },
+      "action_hint": "调整补充气比例 → 比值回 2.8–3.0 报警自消",
+      "severity": "safety",
+      "legacy_derived": false,
+      "stimulus_test_ids": [
+        "il_h2n2_low",
+        "il_h2n2_high"
+      ]
+    }
+  ],
+  "devices": [
+    {
+      "id": "PLC",
+      "type": "PLC",
+      "name": "PLC 主控",
+      "sub": "S7-200 SMART · 扫描 10 ms",
+      "role": "controller"
+    },
+    {
+      "id": "AI",
+      "type": "input",
+      "name": "温度 / 压力 / 氢氮比",
+      "sub": "AIW0–AIW2 · 4–20 mA",
+      "role": "input"
+    },
+    {
+      "id": "DI",
+      "type": "input",
+      "name": "压缩机 / 置换 / 按钮",
+      "sub": "I0.0–I0.3 · DI",
+      "role": "input"
+    },
+    {
+      "id": "DO",
+      "type": "output",
+      "name": "进料 / 冷激 / 放空 / ESD",
+      "sub": "Q0.0–Q0.4 · 继电器",
+      "role": "output"
+    },
+    {
+      "id": "VFD-03",
+      "type": "vfd",
+      "name": "循环压缩机变频器",
+      "sub": "预留 · Modbus RTU",
+      "role": "reserved",
+      "ports": {
+        "run": "Q0.5",
+        "status": "I0.0",
+        "speed": "AIW3"
+      }
+    },
+    {
+      "id": "SST-03",
+      "type": "softstarter",
+      "name": "锅炉给水泵软启动",
+      "sub": "预留 · 硬接线",
+      "role": "reserved",
+      "ports": {
+        "run": "Q0.6",
+        "bypass": "I0.4"
+      }
+    },
+    {
+      "id": "MCU-03",
+      "type": "mcu",
+      "name": "ESP32 气体分析节点",
+      "sub": "预留 · 串口 / 4–20 mA",
+      "role": "reserved",
+      "ports": {
+        "rx": "AIW4",
+        "tx": "AIW5"
+      }
+    }
+  ],
+  "id": "q3",
+  "builtin": true,
+  "prompt": "用 ST 写合成氨装置开车顺控 + 安全联锁(不做PID，只做阈值与锁存)。state 用 INT + CASE。\nAI(用 REAL): BedTemp, SysPress, H2N2\nDI: CompressorRun, PurgeDone, StartBtn, StopBtn\nDO: FeedValve, QuenchValve, VentValve, ESD_Trip, AlarmHorn\n步序: 停车态(FeedValve=0, VentValve=1) -> 置换(PurgeDone=1才允许继续) -> 升压(SysPress到8) -> 升温(CompressorRun=1, BedTemp到420) -> 投料 -> 正常 -> 停车。\n联锁(任一触发即 ESD_Trip=1 且 FeedValve=0): BedTemp>530; SysPress>15 持续10s; CompressorRun=0。PurgeDone=0 时禁止投料。H2N2<2.0 或 >3.2 报警。\n正常态: BedTemp 偏高开 QuenchValve 降温; SysPress 偏高开 VentValve 泄压。\n必须用 simulate_st 验证: 置换未完成时 FeedValve=0; BedTemp=535 时 ESD_Trip=1 且 FeedValve=0; SysPress=16 时 VentValve=1。",
+  "inferred": false,
+  "tests": [
+    {
+      "id": "il_bed_overtemp",
+      "name": "床层超温",
+      "targets": [
+        "床层超温"
+      ],
+      "cycles": 200,
+      "injections": {
+        "1": {
+          "CompressorRun": 1,
+          "H2N2": 2.8,
+          "BedTemp": 380.0,
+          "SysPress": 0.0
+        },
+        "3": {
+          "StartBtn": 1
+        },
+        "6": {
+          "StartBtn": 0
+        },
+        "10": {
+          "PurgeDone": 1
+        },
+        "20": {
+          "SysPress": 8.0
+        },
+        "30": {
+          "BedTemp": 420.0
+        },
+        "50": {
+          "BedTemp": 531.0
+        }
+      },
+      "expect": {
+        "51": {
+          "ESD_Trip": 1,
+          "FeedValve": 0
+        }
+      }
+    },
+    {
+      "id": "il_sys_overpress",
+      "name": "系统超压",
+      "targets": [
+        "系统超压"
+      ],
+      "cycles": 1200,
+      "injections": {
+        "1": {
+          "CompressorRun": 1,
+          "H2N2": 2.8,
+          "BedTemp": 380.0,
+          "SysPress": 0.0
+        },
+        "3": {
+          "StartBtn": 1
+        },
+        "6": {
+          "StartBtn": 0
+        },
+        "10": {
+          "PurgeDone": 1
+        },
+        "20": {
+          "SysPress": 8.0
+        },
+        "30": {
+          "BedTemp": 420.0
+        },
+        "50": {
+          "SysPress": 16.0
+        }
+      },
+      "expect": {
+        "1060": {
+          "ESD_Trip": 1,
+          "FeedValve": 0
+        }
+      }
+    },
+    {
+      "id": "il_vent",
+      "name": "压力高放空",
+      "targets": [
+        "压力高放空"
+      ],
+      "cycles": 200,
+      "injections": {
+        "1": {
+          "CompressorRun": 1,
+          "H2N2": 2.8,
+          "BedTemp": 380.0,
+          "SysPress": 0.0
+        },
+        "3": {
+          "StartBtn": 1
+        },
+        "6": {
+          "StartBtn": 0
+        },
+        "10": {
+          "PurgeDone": 1
+        },
+        "20": {
+          "SysPress": 8.0
+        },
+        "30": {
+          "BedTemp": 420.0
+        },
+        "50": {
+          "SysPress": 13.0
+        }
+      },
+      "expect": {
+        "51": {
+          "VentValve": 1
+        }
+      }
+    },
+    {
+      "id": "il_comp_stop",
+      "name": "压缩机停机",
+      "targets": [
+        "压缩机停机"
+      ],
+      "cycles": 200,
+      "injections": {
+        "1": {
+          "CompressorRun": 1,
+          "H2N2": 2.8,
+          "BedTemp": 380.0,
+          "SysPress": 0.0
+        },
+        "3": {
+          "StartBtn": 1
+        },
+        "6": {
+          "StartBtn": 0
+        },
+        "10": {
+          "PurgeDone": 1
+        },
+        "20": {
+          "SysPress": 8.0
+        },
+        "25": {
+          "CompressorRun": 0
+        }
+      },
+      "expect": {
+        "26": {
+          "ESD_Trip": 1
+        }
+      }
+    },
+    {
+      "id": "il_purge",
+      "name": "置换未合格",
+      "targets": [
+        "置换未合格"
+      ],
+      "cycles": 200,
+      "injections": {
+        "1": {
+          "CompressorRun": 1,
+          "H2N2": 2.8,
+          "BedTemp": 380.0,
+          "SysPress": 0.0
+        },
+        "3": {
+          "StartBtn": 1
+        },
+        "6": {
+          "StartBtn": 0
+        },
+        "10": {
+          "SysPress": 8.0
+        },
+        "30": {
+          "BedTemp": 420.0
+        }
+      },
+      "expect": {
+        "40": {
+          "FeedValve": 0
+        },
+        "80": {
+          "FeedValve": 0
+        },
+        "150": {
+          "FeedValve": 0
+        }
+      }
+    },
+    {
+      "id": "il_h2n2_low",
+      "name": "氢氮比偏低",
+      "targets": [
+        "氢氮比越限"
+      ],
+      "cycles": 120,
+      "injections": {
+        "1": {
+          "CompressorRun": 1,
+          "H2N2": 2.8,
+          "BedTemp": 380.0,
+          "SysPress": 0.0
+        },
+        "3": {
+          "StartBtn": 1
+        },
+        "6": {
+          "StartBtn": 0
+        },
+        "20": {
+          "H2N2": 1.5
+        }
+      },
+      "expect": {
+        "19": {
+          "AlarmHorn": 0
+        },
+        "21": {
+          "AlarmHorn": 1
+        }
+      }
+    },
+    {
+      "id": "il_h2n2_high",
+      "name": "氢氮比偏高",
+      "targets": [
+        "氢氮比越限"
+      ],
+      "cycles": 120,
+      "injections": {
+        "1": {
+          "CompressorRun": 1,
+          "H2N2": 2.8,
+          "BedTemp": 380.0,
+          "SysPress": 0.0
+        },
+        "3": {
+          "StartBtn": 1
+        },
+        "6": {
+          "StartBtn": 0
+        },
+        "20": {
+          "H2N2": 3.5
+        }
+      },
+      "expect": {
+        "19": {
+          "AlarmHorn": 0
+        },
+        "21": {
+          "AlarmHorn": 1
+        }
+      }
+    }
+  ]
+}

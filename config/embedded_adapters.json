@@ -1,0 +1,81 @@
+{
+  "strict_lock": true,
+  "allowed_roots": [],
+  "adapters": {
+    "keil_mdk": {
+      "enabled": true,
+      "slot": "build",
+      "transport": "cli",
+      "version": "",
+      "binary": "",
+      "binary_sha256": ""
+    },
+    "serial_monitor": {
+      "enabled": true,
+      "slot": "instrument",
+      "transport": "cli",
+      "version": "1.0.0",
+      "allowed_ports": []
+    },
+    "sigrok_logic": {
+      "enabled": false,
+      "slot": "instrument",
+      "transport": "cli",
+      "version": "",
+      "binary": "",
+      "binary_sha256": ""
+    },
+    "openocd_cli": {
+      "enabled": false,
+      "slot": "debug_flash",
+      "transport": "cli",
+      "version": "",
+      "binary": "",
+      "binary_sha256": "",
+      "interface_cfg": "interface/stlink.cfg",
+      "target_cfg": "target/stm32f4x.cfg",
+      "allow_flash": false
+    },
+    "stm32_cube_prog": {
+      "enabled": false,
+      "slot": "debug_flash",
+      "transport": "cli",
+      "version": "",
+      "binary": "",
+      "binary_sha256": "",
+      "allow_flash": false
+    },
+    "openocd_mcp": {
+      "enabled": false,
+      "slot": "debug_flash",
+      "transport": "mcp",
+      "mcp_server": "openocd"
+    },
+    "kicad_cli": {
+      "enabled": false,
+      "slot": "eda_board",
+      "transport": "cli",
+      "version": "",
+      "binary": "",
+      "binary_sha256": ""
+    },
+    "lceda_pro_bridge": {
+      "enabled": false,
+      "slot": "eda_board",
+      "transport": "bridge_local",
+      "host": "127.0.0.1",
+      "port": 19820,
+      "token_env": "GK_LCEDA_BRIDGE_TOKEN",
+      "note": "对接嘉立创EDA(专业版)本地扩展插件（强制仅绑定 127.0.0.1 + 随机令牌 + Host/Origin 校验）"
+    },
+    "eplan_p8_29": {
+      "enabled": true,
+      "slot": "eda_board",
+      "transport": "cli",
+      "version": "2.9",
+      "binary": "",
+      "binary_sha256": "",
+      "note": "支持离线 AutomationML (.aml/.xml) PLC 变量与 GUID 交换，及本机 W3u.exe 无头脚本互联"
+    }
+  }
+}

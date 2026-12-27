@@ -1,0 +1,660 @@
+/* ============================================================
+   工业智能体初级 · 前端逻辑
+   数据来源：
+     /api/points?task=    点表 + 步序 + 联锁规则 + 设备块 + 一键演示注入表
+     /api/code?task=      当前 ST（agent 改过就是 agent 版）
+     /api/replay  POST    注入表 → 完整 trace + 汇总（联锁事件 / 跳变 / 违约）
+     /api/faults?task=    故障台账
+     /api/stats /api/history   agent 运行统计
+     /api/run?task=  SSE  agent 实时过程
+   回放模型：trace 是确定性的，手动输入 = 往注入表追加 {周期: {变量: 值}}，
+   从第 0 周期整体重算，指针不动。
+   ============================================================ */
+window.addEventListener("error", (e) => { const el = $("speak"); if (el) { el.textContent = "脚本错误：" + e.message + " @" + (e.filename || "").split("/").pop() + ":" + e.lineno; el.className = "err"; } });
+window.addEventListener("unhandledrejection", (e) => { const el = $("speak"); if (el) { el.textContent = "异步错误：" + (e.reason && e.reason.message || e.reason); el.className = "err"; } });
+
+
+/* ---------------- 方向：顶栏切换 + 主题 + 欢迎区 ---------------- */
+
+/* ---------------- 小工具 ---------------- */
+/* 按钮忙碌态：禁用 + 转圈，结束后恢复原文字 */
+/* 写接口要带启动时生成的令牌（后端注入在 index.html 的 meta 里）；别的网页读不到它 */
+/* 所有请求自动带上 session：后端状态按 (session, task) 隔离，两个人同时用不串 */
+
+function stepName(n, fault) {
+  const s = (S.spec?.steps || []).find(x => x.n === n && (!!x.branch === !!fault));
+  if (s) return "S" + n + " " + s.name;
+  return "S" + n;
+}
+function isFaultState(st) {
+  const fv = S.spec?.fault_vars || {};
+  return Object.keys(fv).some(k => bit(st[k]) === 1);
+}
+function stepIndex(n, fault) {
+  return (S.spec?.steps || []).findIndex(x => x.n === n && (!!x.branch === !!fault));
+}
+
+/* ---------------- 项目列表（左栏顶部 + 顶栏下拉） ---------------- */
+async function loadProjects(keep) {
+  try {
+    const r = await getJSON("/api/projects");
+    S.projects = r.projects || [];
+  } catch (e) { S.projects = []; }
+  const cur = keep || S.task;
+  const userProjects = S.projects.filter(p => !p.builtin);
+  const demoProjects = S.projects.filter(p => p.builtin);
+  const sel = $("projSel");
+  const optHtml = (p) => `<option value="${esc(p.id)}"${p.id === cur ? " selected" : ""}>${esc(p.title)}${p.inferred ? " ◆" : ""}</option>`;
+  const groups = [];
+  if (userProjects.length) groups.push(`<optgroup label="我的项目">${userProjects.map(optHtml).join("")}</optgroup>`);
+  if (demoProjects.length) groups.push(`<optgroup label="演示示例">${demoProjects.map(optHtml).join("")}</optgroup>`);
+  sel.innerHTML = groups.join("") || '<option value="">（没有项目）</option>';
+  const projBtnHtml = (p) => `
+    <button class="proj${p.id === cur ? " on" : ""}" data-p="${esc(p.id)}" title="${esc(p.id)} · ${esc((p.files || []).join(" / "))}">
+      <span class="nm">${esc(p.title)}</span>
+      ${p.builtin ? '<span class="mk ex" title="内置演示示例，不可删除">演示</span>' : ""}
+      ${p.inferred ? '<span class="mk inf">待确认</span>' : ""}
+      ${p.builtin || !isAdmin() ? "" : `<span class="del" data-del="${esc(p.id)}" title="删除项目" role="button" tabindex="0" aria-label="删除项目 ${esc(p.title)}">×</span>`}
+    </button>`;
+  $("projList").innerHTML = userProjects.map(projBtnHtml).join("") || '<div class="empty" style="padding:6px 10px">还没有项目，拖一个 .st 进来，或展开下方「演示栏」</div>';
+  const demoListEl = $("demoList");
+  const nvDemoEl = $("nvDemo");
+  if (nvDemoEl) nvDemoEl.textContent = String(demoProjects.length);
+  if (demoListEl) {
+    demoListEl.innerHTML = demoProjects.map(projBtnHtml).join("") || '<div class="empty" style="padding:6px 10px">暂无演示示例</div>';
+  }
+  const demoFoldEl = $("demoFold");
+  if (demoFoldEl) demoFoldEl.hidden = demoProjects.length === 0;
+  document.querySelectorAll("#projList .proj, #demoList .proj").forEach(b => { b.onclick = (e) => { if (e.target.dataset.del) return; loadTask(b.dataset.p); }; });
+  document.querySelectorAll("#projList .del").forEach(b => {
+    b.onclick = async (e) => {
+      e.stopPropagation();
+      const id = b.dataset.del;
+      const p = S.projects.find(x => x.id === id);
+      if (!p) { speak("删除失败：列表里已经找不到这个项目，请刷新页面", true); return; }
+      if (!confirm("删除项目「" + p.title + "」？文件会从 projects/ 目录移除。")) return;
+      const r = await postJSON("/api/project/delete", {id});
+      if (r.error) { speak("删除失败：" + r.error, true); return; }
+      speak("已删除 " + p.title);
+      S.projects = r.projects || [];
+      const next = S.task === p.id ? (S.projects[0] || {}).id : S.task;
+      await loadProjects(next);
+      if (S.task === p.id) { if (next) await loadTask(next); else location.reload(); }
+    };
+    b.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); b.click(); } };
+  });
+}
+function projTitle(id) { const p = S.projects.find(x => x.id === id); return p ? p.title : id; }
+
+/* ---------------- 导入 .st（按钮 / 文件选择 / 整窗拖拽） ---------------- */
+async function importText(filename, text) {
+  if (!text || !text.trim()) { speak("文件是空的", true); return; }
+  speak("正在导入 " + filename + " …");
+  const r = await postJSON("/api/import", {name: filename.replace(/\.[^.]+$/, ""), filename, content: text});
+  if (r.error) { speak("导入被拒：" + String(r.error).split("\n")[0].slice(0, 160), true); alert("这个文件不像 ST 程序：\n" + (r.issues || [r.error]).join("\n")); return; }
+  S.projects = r.projects || [];
+  await loadProjects(r.id);
+  speak("已导入「" + r.title + "」" + (r.inferred ? "· 点表由代码推断，待确认" : ""));
+  await loadTask(r.id);
+  showView("points");
+}
+function pickFile() { $("fileIn").value = ""; $("fileIn").click(); }
+function readFiles(files) {
+  const f = Array.from(files || []).find(x => /\.(st|txt|iec)$/i.test(x.name)) || (files || [])[0];
+  if (!f) return;
+  const rd = new FileReader();
+  rd.onload = () => importText(f.name, String(rd.result || ""));
+  rd.readAsText(f, "utf-8");
+}
+
+/* ---------------- 载入 ---------------- */
+async function loadTask(task) {
+  S.task = task;
+  $("projSel").value = task;
+  if (typeof syncEnhancedSelect === "function") syncEnhancedSelect($("projSel"));
+  heroSync();
+  document.querySelectorAll("#projList .proj").forEach(b => b.classList.toggle("on", b.dataset.p === task));
+  S.spec = null; S.trace = []; S.summary = null; S.inj = {}; S.cycles = 0; S.cur = 0; S.playing = false; S.fromAgent = false;
+  buildManual([]);
+  renderTop();
+  try {
+    const [spec, code] = await Promise.all([getJSON("/api/points?task=" + encodeURIComponent(task)), getJSON("/api/code?task=" + encodeURIComponent(task))]);
+    if (S.task !== task) return;   // 期间又切项目了
+    S.spec = spec; S.code = code.source; S.codeSource = code.code_source; S.codeBase = code.base || ""; S.hasBackup = !!code.has_backup;
+    $("infBar").style.display = "flex"; $("infTag").style.display = spec.inferred ? "" : "none";
+    $("bSpecRestore").style.display = spec.has_spec_bak ? "" : "none";
+    buildManual(spec.manual || []);
+    renderTests();
+    renderCode(); renderDev(); renderAll();
+  } catch (e) { speak("加载点表失败：" + e.message, true); }
+}
+
+async function loadCode() {
+  try {
+    const code = await getJSON("/api/code?task=" + encodeURIComponent(S.task));
+    S.code = code.source; S.codeSource = code.code_source; S.codeBase = code.base || ""; S.hasBackup = !!code.has_backup;
+    renderCode();
+  } catch (e) {}
+}
+
+// 回放、播放控制与手动输入已拆至 /js/replay.js（H2）。
+
+/* ---------------- 渲染 ---------------- */
+function renderAll() {
+  if (!S.spec) return;
+  renderTop(); renderNav(); renderSummaryCards(); renderPoints(); renderFlow(); renderFaults(); renderWave(); renderManualHot(); renderFooter(); renderLog();
+}
+
+function renderTop() {
+  const st = curState();
+  const cur = S.cur > 0 ? st[S.spec.state_var] : null;
+  const fault = S.cur > 0 && isFaultState(st);
+  const label = cur == null ? "—" : stepName(cur, fault);
+  $("pCyc").textContent = S.cur; $("pTot").textContent = S.cycles || "—"; $("pStepTxt").textContent = curStepLabel();
+  const pct = S.cycles ? Math.min(100, S.cur / S.cycles * 100) : 0;
+  $("pBar").style.width = pct.toFixed(1) + "%";
+  $("pBar").className = fault ? "bad" : "";
+  const badge = $("stBadge");
+  if (S.agentBusy) { badge.className = "badge hold"; $("stText").textContent = "agent 运行中"; }
+  else if (S.playing) { badge.className = fault ? "badge alarm" : "badge live"; $("stText").textContent = fault ? "故障态 · 回放中" : "仿真回放中"; }
+  else if (S.cur > 0) { badge.className = fault ? "badge alarm" : "badge hold"; $("stText").textContent = fault ? "停在故障态" : "已暂停"; }
+  else { badge.className = "badge"; $("stText").textContent = "待命"; }
+  $("bStart").disabled = !!S.agentBusy;
+  $("bReset").disabled = !!S.agentBusy;
+  $("bPause").textContent = S.playing ? "⏸ 暂停" : "▶ 继续";
+  $("bPause").disabled = !S.trace.length || !!S.agentBusy;
+  $("bStop").disabled = !S.trace.length && !S.playing && !S.busyReplay && !S.agentBusy;
+  $("bPrev").disabled = !S.trace.length || S.cur <= 0 || !!S.agentBusy;
+  $("bNext").disabled = !S.trace.length || S.cur >= S.trace.length || !!S.agentBusy;
+  const ab = $("btnAgent");
+  if (ab) {
+    ab.style.display = S.agentBusy ? "" : "none";
+    if (S.agentBusy) {
+      ab.textContent = "⏹ 停止 Agent";
+      ab.className = "stop";
+      ab.disabled = false;
+    } else {
+      ab.disabled = S.dirCfg ? !S.dirCfg.available : false;
+    }
+  }
+  const hr = $("heroRun");
+  if (hr) {
+    if (S.agentBusy) {
+      hr.textContent = "■";
+      hr.title = "停止 Agent";
+      hr.classList.add("stop");
+      hr.disabled = false;
+    } else {
+      hr.textContent = "↑";
+      hr.disabled = (HERO_MODE === "agent" && S.dirCfg) ? !S.dirCfg.available : false;
+      hr.title = hr.disabled ? ((S.dirCfg && S.dirCfg.unavailable_reason) || "该方向建设中") : "运行 Agent（留空直接运行当前项目）";
+      hr.classList.remove("stop");
+    }
+  }
+}
+
+function renderNav() {
+  const st = curState();
+  const cur = S.cur > 0 ? st[S.spec.state_var] : null;
+  const fault = S.cur > 0 && isFaultState(st);
+  $("nvPoints").textContent = S.spec.points.length;
+  $("nvFlow").textContent = cur == null ? "—" : (fault ? "S" + cur : "S" + cur);
+  $("nvFlow").style.color = fault ? "var(--warn)" : (S.cur > 0 ? "var(--accent)" : "");
+  const live = liveFaults().length, kept = (S.spec.fault_rows || []).length;   // 导航角标 = 留档数，和台账页"本题共 N 条"同源
+  $("nvFault").textContent = kept; $("nvFault").title = `留档 ${kept} 条 · 当前回放 ${live} 条`; $("nvFault").style.color = live ? "var(--bad)" : "";
+  $("nvCode").textContent = S.codeSource === "agent" ? "agent 版" : "工程版";
+  $("nvDev").textContent = (S.spec.devices || []).filter(d => d.role === "reserved").length + " 扩展位";
+  $("railFoot").innerHTML = esc(S.spec.title) + "<br>" + S.spec.points.length + " 点 · " + S.spec.steps.length + " 步 · " + (S.spec.interlocks || []).length + " 条联锁";
+}
+
+function liveFaults() {
+  if (!S.summary || S.cur === 0) return [];
+  const out = [];
+  (S.summary.interlocks || []).forEach(e => { if (e.cycle <= S.cur) out.push({cls: e.severity === "violation" ? "bad" : "warn", e}); });
+  (S.summary.input_alarms || []).forEach(a => { if (a.cycle <= S.cur) out.push({cls: "warn", a}); });
+  (S.summary.violations || []).forEach(v => { if ((v.cycle || 0) <= S.cur) out.push({cls: "bad", v}); });
+  (S.summary.safety || []).forEach(s => { if (s.cycle <= S.cur) out.push({cls: "bad", s}); });
+  return out;
+}
+
+function renderSummaryCards() {
+  const c = S.spec.consistency || {ok: false, matched: 0, total: 0};
+  setCard("qcConsist", c.ok ? "ok" : "bad", c.ok ? c.matched + " / " + c.total + " 与 ST 的 VAR 一致" : "缺 " + (c.missing || []).join(", "));
+  const st = curState(); const cur = S.cur > 0 ? st[S.spec.state_var] : null;
+  setCard("qcStep", S.cur === 0 ? "" : (isFaultState(st) ? "warn" : "ok"),
+    S.cur === 0 ? "点「启动」开始" : "第 " + S.cur + " 周期 · " + stepName(cur, isFaultState(st)));
+  const rows = S.spec.fault_rows || [];
+  const live = liveFaults().length;
+  setCard("qcFault", rows.length ? "warn" : "ok", rows.length + " 条留档" + (live ? " · 当前 " + live + " 条" : ""));
+  const h = S.hist && S.hist[0];
+  setCard("qcAgent", !h ? "" : (h.degraded ? "warn" : (h.ok ? "ok" : "bad")),
+    !h ? "还没跑过" : (h.degraded ? "⏱ 录播（本次未验证）· " : (h.ok ? "✔ " : "✖ ")) + (h.label || "").replace(/^第 \d 题：/, "") + " · " + h.turns + " 轮 · " + h.seconds + "s");
+}
+function setCard(id, cls, text) {
+  const el = $(id); el.className = "qcard" + (cls ? " " + cls : "");
+  $(id + "S").textContent = text;
+}
+
+function renderPoints() {
+  if (document.activeElement && document.activeElement.closest && document.activeElement.closest("#v-points input, #v-points select")) return;  // 正在编辑，别重绘
+  const st = curState();
+  const pts = S.spec.points;
+  const editable = !!S.spec.inferred && isAdmin();
+  const tagOf = Object.fromEntries(pts.map(p => [p.tag, p]));
+  const render = (dir, box, tagEl) => {
+    const list = pts.filter(p => p.dir === dir);
+    if (tagEl) tagEl.textContent = list.length + " 点";
+    if (!list.length) { box.innerHTML = '<div class="note">本题无' + (dir === "AI" ? "模拟量" : "") + '点位。</div>'; return; }
+    box.innerHTML = list.map(p => {
+      const v = st[p.tag];
+      let val, led = "", hot = "";
+      if (p.type === "REAL") { val = isNum(v) ? v.toFixed(p.unit === "" ? 2 : 1) : "—"; }
+      else {
+        const b = S.cur > 0 ? bit(v) : null; val = b == null ? "—" : b;
+        if (p.alarm && b !== null && b !== bit(p.normal)) { led = "hot"; hot = "hot"; }   // 偏离正常态（含常闭点变 0）
+        else if (b === 1) led = "on";
+      }
+      const inf = (p.inferred || editable) ? '<small style="color:var(--warn)" title="由代码推断，未人工确认">◆</small>' : "";
+      const unused = p.unused ? '<span class="unusedTag" title="这个输入在代码里从未被读取，可能是死点或漏写逻辑">未使用</span>' : "";
+      const rng = p.type === "REAL" && (p.inferred || editable) ? '<span class="unusedTag" style="color:var(--warn);border-color:var(--warn)" title="量程和单位是按变量名猜的，不是仪表真实量程；不参与报警判断，波形按实际轨迹刻度画">量程待核</span>' : "";
+      const nm = editable ? `<input class="cn" value="${esc(p.cn)}" data-k="cn" data-tag="${esc(p.tag)}">` : esc(p.cn);
+      const addr = editable ? `<input class="addr" value="${esc(p.addr)}" data-k="addr" data-tag="${esc(p.tag)}">` : esc(p.addr);
+      const dirSel = editable ? `<select data-k="dir" data-tag="${esc(p.tag)}">${["DI", "DO", "AI"].map(d => `<option${d === p.dir ? " selected" : ""}>${d}</option>`).join("")}</select>` : "";
+      return `<div class="pt${inf ? " inf" : ""}${p.unused ? " unused" : ""} ptedit"><span class="led ${led}"></span><span class="addr">${addr}</span>${dirSel}
+        <span class="nm">${nm}<small>${esc(p.tag)}</small>${inf}${unused}${rng}</span><span class="val"><b class="${hot}">${val}${p.unit && p.type === "REAL" ? "<small>" : ""}</b></span></div>`;
+    }).join("");
+  };
+  render("DI", $("diList"), $("diTag")); render("DO", $("doList"), $("doTag")); render("AI", $("aiList"), $("aiTag"));
+  if (editable) bindPointEdit();
+  const c = S.spec.consistency;
+  $("consistBox").className = "consist" + (c.ok ? "" : " bad");
+  $("consistBox").innerHTML = c.ok
+    ? `<span>✔</span><span>${c.matched} 个点位与 ST 的 VAR 段完全对得上${c.extra_in_st.length ? "（另有 " + c.extra_in_st.length + " 个内部变量：state / 计时器等）" : ""}</span>`
+    : `<span>✖</span><span>点表缺：${esc((c.missing || []).join(", "))}${c.type_mismatch.length ? " · 类型不符：" + esc(c.type_mismatch.map(m => m.tag).join(", ")) : ""}</span>`;
+  const chg = (S.summary?.changes || []).filter(x => x.cycle <= S.cur);
+  const body = $("chgBody");
+  if (!chg.length) { body.innerHTML = '<tr><td colspan="5" class="act" style="color:var(--dim)">还没有跳变</td></tr>'; }
+  else body.innerHTML = chg.slice(-40).reverse().map(x => {
+    const p = tagOf[x.tag] || {cn: x.tag, dir: "—", addr: ""};
+    const f = (v) => isNum(v) && !Number.isInteger(v) ? v.toFixed(2) : v;
+    return `<tr><td class="mono">c${x.cycle}</td><td class="mono" style="color:var(--accent)">${esc(x.tag)}</td>
+      <td class="act">${esc(p.cn)} <span style="color:var(--faint);font-size:10.5px">${esc(p.addr)}</span></td>
+      <td class="mono l">${f(x.from)} → ${f(x.to)}</td><td class="act" style="color:var(--dim)">${esc(p.dir)}</td></tr>`;
+  }).join("");
+}
+
+function renderFlow() {
+  const st = curState(); const sv = S.spec.state_var;
+  const cur = S.cur > 0 ? st[sv] : null;
+  const fault = S.cur > 0 && isFaultState(st);
+  const visited = new Set();
+  for (let i = 0; i < S.cur; i++) { const v = S.trace[i].state[sv]; if (v != null) visited.add(Number(v)); }
+  const steps = S.spec.steps;
+  const main = steps.filter(s => !s.branch), ext = steps.filter(s => s.branch);
+  const live = liveFaults();
+  const liveBad = live.some(x => x.cls === "bad");
+  const node = (s) => {
+    const isCur = cur !== null && Number(cur) === s.n && (!!s.branch === fault);
+    let cls = "";
+    if (isCur) cls = (s.branch || liveBad) ? (liveBad ? "bad" : "alarm") : "cur";
+    else if (s.branch) { if (S.cur > 0 && visited.has(s.n) && fault === false && false) cls = "done"; }
+    else if (visited.has(s.n)) cls = "done";
+    return `<div class="node ${cls}"><span class="sn">S${s.n}</span><span class="nn">${esc(s.name)}</span></div>`;
+  };
+  let html = main.map((s, i) => node(s) + (i < main.length - 1 ? '<span class="arw">›</span>' : "")).join("");
+  ext.forEach(s => { html += `<span class="arw">⤵</span>` + node(s); });
+  $("flow").innerHTML = html;
+  $("flowTag").textContent = S.spec.title + " · " + main.length + " 步" + (ext.length ? " + " + ext.length + " 个故障态" : "");
+  const label = cur === null ? "—" : stepName(cur, fault);
+  $("mStep").textContent = label; $("mCyc").textContent = S.cur; $("mVisited").textContent = visited.size;
+  $("mScan").textContent = S.spec.scan_ms + " ms";
+  const w = $("mWarn");
+  if (S.cur === 0) { w.textContent = "待启动"; w.style.color = "var(--dim)"; }
+  else if (liveBad) { w.textContent = "联锁缺失：程序没按题意响应"; w.style.color = "var(--bad)"; }
+  else if (fault) { w.textContent = "故障态 · 程序已按联锁停机"; w.style.color = "var(--warn)"; }
+  else if (S.cur >= S.cycles) { w.textContent = "回放到末尾"; w.style.color = "var(--dim)"; }
+  else if (!(S.spec.interlocks || []).length) { w.textContent = "未定义联锁 · 无规则可判"; w.style.color = "var(--dim)"; }
+  else { w.textContent = "联锁正常"; w.style.color = "var(--ok)"; }
+
+  $("stepBody").innerHTML = steps.map(s => {
+    const isCur = cur !== null && Number(cur) === s.n && (!!s.branch === fault);
+    const seen = visited.has(s.n);
+    let stt = "待执行", color = "var(--faint)", bg = "";
+    if (s.branch) { if (isCur) { stt = "当前"; color = "var(--warn)"; } else if (seen) { stt = "曾触发"; color = "var(--warn)"; } }
+    else if (isCur) { stt = "当前"; color = liveBad ? "var(--bad)" : "var(--accent)"; bg = liveBad ? "var(--bad-soft)" : "var(--accent-soft)"; }
+    else if (seen) { stt = "已走过"; color = "var(--ok)"; }
+    else if (fault) { stt = "已中止"; color = "var(--faint)"; }
+    return `<tr style="${bg ? "background:" + bg : ""}"><td class="mono" style="color:${s.branch ? "var(--warn)" : "var(--text)"}">S${s.n}</td>
+      <td class="act" style="color:var(--text)">${esc(s.name)}</td><td class="act" style="color:var(--text)">${esc(s.act)}</td>
+      <td class="act" style="color:var(--dim);line-height:1.5">${esc(s.cond)}</td><td class="act" style="color:${color}">${stt}</td></tr>`;
+  }).join("");
+
+  const outs = S.spec.points.filter(p => p.dir === "DO");
+  $("outChips").innerHTML = outs.map(p => {
+    const on = S.cur > 0 && bit(st[p.tag]) === 1;
+    return `<span class="ochip ${on ? "" : "off"}">${on ? "●" : "○"} ${esc(p.addr)} ${esc(p.cn)}</span>`;
+  }).join("");
+  $("stepTag").textContent = label;
+}
+
+function renderFaults() {
+  const box = $("faults");
+  if (S.cur === 0) {
+    box.innerHTML = `<div class="fcard ok"><div class="fh"><span class="chip">待启动</span></div><div class="fr">点「▶ 启动」装入演示流程；回放中用「手动输入」注入门开 / 过热 / 超温等故障，看程序怎么响应。</div>
+      <div class="fa">两种结果：<i>橙色</i> = 联锁动作（程序正确停机，现场复位）；<i>红色</i> = 联锁缺失（程序没停，等 agent 改代码）。</div></div>`;
+    $("faultTag").textContent = "—"; return;
+  }
+  const live = liveFaults();
+  const last = live[live.length - 1];
+  let html = "";
+  if (!live.length) {
+    const st = curState(); const nIl = (S.spec.interlocks || []).length;
+    html = !nIl
+      ? `<div class="fcard"><div class="fh"><span class="chip" style="color:var(--warn)">未定义联锁</span><span class="cyc">c${S.cur}</span></div>
+      <div class="fr">这个项目还没有联锁规则，所以判不了"程序该不该停"。</div>
+      <div class="fa">你要做的：到「I/O 点表」底部确认/补充「待确认联锁」（从代码抽出来的 IF 条件），或放一份 task.md 让 agent 补全。</div></div>`
+      : `<div class="fcard ok"><div class="fh"><span class="chip">联锁正常</span><span class="cyc">c${S.cur}</span></div>
+      <div class="fr">到第 ${S.cur} 周期为止，${nIl} 条联锁规则没有被触发，也没有断言违约。</div></div>`;
+  } else if (last.s) {
+    const s = last.s, act = Object.entries(s.actual || {}).map(([k, v]) => `<b>${esc(k)}</b>=${v}`).join(" 且 ");
+    html = `<div class="fcard bad"><div class="fh"><span class="chip">安全违规 · 与程序响应无关</span><span class="cyc">c${s.cycle}</span></div>
+      <div class="ft">c${s.cycle} 出现 ${act}</div>
+      <div class="fr">「${esc(s.name)}」：${esc(s.rule)}</div>
+      <div class="fa">安全规则是"整个过程里不允许出现"，出现一次就记红，不管程序之后有没有恢复。${esc(s.action || "")}</div></div>`;
+  } else if (last.e && last.cls === "bad") {
+    const e = last.e, f = e.fails[0] || {};
+    html = `<div class="fcard bad"><div class="fh"><span class="chip">代码缺陷 · 联锁缺失</span><span class="cyc">c${e.cycle}</span></div>
+      <div class="ft"><b>${esc(e.trigger.tag)}</b> = ${e.trigger.value} 后，<b>${esc(f.tag)}</b> 期望 <b>${f.expected}</b> · 实际 <b>${f.actual}</b></div>
+      <div class="fr">「${esc(e.name)}」规则：${esc((S.spec.interlocks.find(r => r.name === e.name) || {}).rule)}</div>
+      <div class="fa">你要做的：等 agent 在这一步补判断（或点「让 agent 做本题」）；演示急停就点「⏹ 停止」。</div></div>`;
+  } else if (last.e) {
+    const e = last.e;
+    html = `<div class="fcard warn"><div class="fh"><span class="chip">联锁动作 · 程序正确响应</span><span class="cyc">c${e.cycle}</span></div>
+      <div class="ft"><b>${esc(e.trigger.tag)}</b> ${e.trigger.op} ${e.trigger.value} → ${esc((e.points || []).filter(p => p !== e.trigger.tag).join(" / "))} 按预期动作</div>
+      <div class="fr">「${esc(e.name)}」：${esc((S.spec.interlocks.find(r => r.name === e.name) || {}).rule)}</div>
+      <div class="fa">你要做的：${esc(e.action)}。<i>这是设备故障演示，不是代码错。</i></div></div>`;
+  } else if (last.a) {
+    const a = last.a;
+    html = `<div class="fcard warn"><div class="fh"><span class="chip">输入告警 · 联锁动作</span><span class="cyc">c${a.cycle}</span></div>
+      <div class="ft"><b>${esc(a.tag)}</b> <span class="addr">${esc(a.addr)}</span> ${esc(a.cn)} = ${a.value}</div>
+      <div class="fr">${esc(a.alarm)}</div><div class="fa">你要做的：${esc(a.action)}</div></div>`;
+  } else if (last.v) {
+    const v = last.v;
+    html = `<div class="fcard bad"><div class="fh"><span class="chip">断言违约 · 代码缺陷</span><span class="cyc">c${v.cycle}</span></div>
+      <div class="ft"><b>${esc(v.var)}</b> 期望 <b>${v.expected}</b> · 实际 <b>${v.actual}</b></div>
+      <div class="fa">这是 agent 自己写的 expect 没过，它会接着改。</div></div>`;
+  }
+  const older = live.slice(0, -1).slice(-2).reverse();
+  older.forEach(x => {
+    if (x.s) html += `<div class="fcard bad old"><div class="fh"><span class="chip">安全违规</span><span class="cyc">c${x.s.cycle}</span></div><div class="fr">${esc(x.s.name)}</div></div>`;
+    else if (x.e) html += `<div class="fcard ${x.cls} old"><div class="fh"><span class="chip">${x.cls === "bad" ? "联锁缺失" : "联锁动作"}</span><span class="cyc">c${x.e.cycle}</span></div><div class="fr">${esc(x.e.name)}</div></div>`;
+    else if (x.a) html += `<div class="fcard warn old"><div class="fh"><span class="chip">输入告警</span><span class="cyc">c${x.a.cycle}</span></div><div class="fr"><b>${esc(x.a.tag)}</b> ${esc(x.a.cn)} = ${x.a.value}</div></div>`;
+  });
+  box.innerHTML = html;
+  $("faultTag").textContent = `到 c${S.cur} 为止 ${live.length} 条 · 留档 ${(S.spec.fault_rows || []).length} 条`;
+}
+
+// 波形渲染已拆至 /js/wave.js（H2）。
+
+/* ---------- 代码 ---------- */
+/* hl() 已搬进 js/renderers.js（code 渲染器也要用） */
+function renderCode() {
+  $("code").innerHTML = hl(S.code || "（没有代码）");
+  const cand = S.codeSource === "agent";
+  let diff = "";
+  if (cand && S.codeBase) {
+    const a = S.codeBase.split("\n").map(s => s.trim()).filter(Boolean), b = (S.code || "").split("\n").map(s => s.trim()).filter(Boolean);
+    const sa = new Set(a), sb = new Set(b);
+    const add = b.filter(x => !sa.has(x)).length, del = a.filter(x => !sb.has(x)).length;
+    diff = ` · 较工程版 +${add} / −${del} 行`;
+  }
+  $("codeTag").textContent = (cand ? "agent 候选版（agent.st，未接受）· 回放用的就是它" : "projects/ 工程版 main.st") + diff + " · " + (S.code || "").length + " 字符";
+  $("bUseProject").style.display = cand ? "" : "none";
+  $("bAccept").style.display = (cand && isAdmin()) ? "" : "none";
+  $("bRollback").style.display = (cand && isAdmin()) ? "" : "none";
+  $("bRestore").style.display = (!cand && S.hasBackup && isAdmin()) ? "" : "none";
+}
+/* 接受 / 回滚候选版，恢复备份 */
+async function codeAction(act, btn) {
+  if (btn) busy(btn, true, "处理中");
+  try {
+    let body = {task: S.task};
+    if (act === "accept") {
+      // 闸门：只读服务端留档的验收包（请求体里传的不算，可伪造）
+      const pkg = S.acceptance || (await getJSON("/api/acceptance?task=" + encodeURIComponent(S.task))).package;
+      const v = pkg ? pkg.verdict : null;
+      if (v !== "pass") {
+        const why = v ? (VCN[v] || v) : "无验收记录";
+        if (!confirm("候选版未验收（最近一次验收结论：" + why + "）。\n\n"
+          + "接受只会把 agent.st 写入 main.st，不会把未判定改成通过。\n"
+          + "建议先看 Agent 页的验收包。\n\n仍要强制接受并写入审计吗？")) { return; }
+        body.force = true;
+      }
+    }
+    const r = await postJSON("/api/code/" + act, body);
+    if (r.error) { speak(r.error, true); return; }
+    speak(act === "accept" ? "已接受：agent.st → main.st（旧版在 main.st.bak）" + (r.forced ? " · 已记录强制接受审计" : "") : act === "rollback" ? "已回滚：删掉候选版，main.st 未动" : "已用 main.st.bak 恢复上一版");
+    await loadCode(); if (S.trace.length) await replay(true);
+  } finally { if (btn) busy(btn, false); }
+}
+
+// 设备块图、故障台账/用例/安全规则、统计/历史已拆至 /js/devices.js、/js/cases.js、/js/stats.js（H2）。
+
+/* ---------- 页脚 / 导航 ---------- */
+function renderFooter() {
+  const v = $("verdict");
+  if (S.agentBusy) return;
+  if (S.cur === 0) { v.textContent = "待命"; v.style.color = "var(--dim)"; }
+  else { const st = curState(); const fault = isFaultState(st); const bad = liveFaults().some(x => x.cls === "bad");
+    v.textContent = bad ? "联锁缺失 · 程序没按题意停" : fault ? "故障态 · 联锁已动作" : (S.playing ? "回放中 · " + curStepLabel() : "已暂停 · " + curStepLabel());
+    v.style.color = bad || fault ? "var(--bad)" : (S.playing ? "var(--accent)" : "var(--warn)"); }
+}
+function renderManualHot() {
+  document.querySelectorAll("#manualBox button").forEach(b => {
+    const tag = b.dataset.tag; const st = curState();
+    const p = S.spec.points.find(x => x.tag === tag);
+    const v = S.cur > 0 ? bit(st[tag]) : null;
+    // 告警点（过热 / 过载 / 安全门 / 急停）：值偏离 normal 就红；其它开关量为 1 亮绿；模拟量不亮
+    const alarmOn = !!(v !== null && p && p.alarm && p.type !== "REAL" && v !== bit(p.normal));
+    const on = !!(v === 1 && !alarmOn && p && p.type !== "REAL");
+    b.classList.toggle("hot", alarmOn);
+    b.classList.toggle("on", on);
+  });
+}
+function setDockOpen(open) {
+  const dock = $("simDock"), btn = $("bDockToggle");
+  if (!dock) return;
+  const on = !!open;
+  dock.classList.toggle("open", on);
+  if (btn) {
+    btn.textContent = on ? "▴" : "▾";
+    btn.setAttribute("aria-expanded", on ? "true" : "false");
+    btn.title = on ? "收起控制面板" : "展开控制面板";
+  }
+  if (on && typeof hideSpeakToast === "function") hideSpeakToast();
+}
+function placeDockForView(v) {
+  const dock = $("simDock"), heroSlot = $("heroDockSlot"), viewsSlot = $("viewsDockSlot");
+  if (!dock || !heroSlot || !viewsSlot) return;
+  const simViews = ["points", "flow", "fault", "code", "agent"];
+  if (simViews.includes(v)) {
+    if (dock.parentNode !== viewsSlot) viewsSlot.appendChild(dock);
+    viewsSlot.style.display = "flex";
+  } else {
+    if (dock.parentNode !== heroSlot) heroSlot.appendChild(dock);
+    viewsSlot.style.display = "none";
+  }
+}
+function showView(v) {
+  if (!$("v-" + v)) return;
+  document.querySelectorAll(".navi").forEach(x => x.classList.toggle("on", x.dataset.v === v));
+  document.querySelectorAll(".view").forEach(x => x.classList.remove("active"));
+  $("v-" + v).classList.add("active");
+  placeDockForView(v);
+  if (location.hash !== "#" + v) history.replaceState(null, "", "#" + v);
+}
+
+/* ---------------- 绑定 ---------------- */
+document.querySelectorAll(".navi").forEach(b => { b.onclick = () => showView(b.dataset.v); });
+$("projSel").onchange = (e) => loadTask(e.target.value);
+$("dirSel").onchange = (e) => { S.direction = e.target.value; applyDirection(); };
+$("panelToggle").onclick = () => togglePanel();
+if ($("panelClose")) $("panelClose").onclick = () => togglePanel(false);
+function closeModalById(id) {
+  const el = $(id);
+  if (!el) return;
+  if (id === "loginMask" && typeof AUTH !== "undefined" && AUTH.required) return;
+  el.style.display = "none";
+  if (id === "taskMask" && typeof TD !== "undefined" && TD.timer) { clearInterval(TD.timer); TD.timer = null; }
+}
+document.querySelectorAll("[data-close]").forEach(btn => {
+  btn.onclick = () => closeModalById(btn.dataset.close);
+});
+document.querySelectorAll(".modal-mask").forEach(mask => {
+  mask.addEventListener("click", (e) => { if (e.target === mask) closeModalById(mask.id); });
+});
+window.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  for (const id of ["killConfirmMask", "newUserMask", "taskMask", "mcpMask", "llmMask"]) {
+    const m = $(id);
+    if (m && m.style.display !== "none") { closeModalById(id); return; }
+  }
+  const dr = $("profileDrawer");
+  if (dr && dr.classList.contains("open")) { dr.classList.remove("open"); return; }
+  if (S.panelOpen) togglePanel(false);
+});
+$("btnImport").onclick = pickFile; $("railImport").onclick = pickFile;
+$("fileIn").onchange = (e) => { readFiles(e.target.files); e.target.value = ""; };
+/* 整窗拖拽：拖进来显示遮罩，松手就导入 */
+let dragDepth = 0;
+window.addEventListener("dragenter", (e) => { if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files")) { dragDepth++; $("dropMask").classList.add("on"); } });
+window.addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; $("dropMask").classList.remove("on"); } });
+window.addEventListener("dragover", (e) => { if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files")) e.preventDefault(); });
+window.addEventListener("drop", (e) => { dragDepth = 0; $("dropMask").classList.remove("on"); if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) { e.preventDefault(); readFiles(e.dataTransfer.files); } });
+$("bSaveSpec").onclick = () => saveSpecNow("已把点表/步序保存到 projects/" + S.task + "/spec.json，不再标“待确认”");
+$("bSafetySave").onclick = () => saveSpecNow("安全规则已写入 spec.json（" + ((S.spec.safety || []).length) + " 条），下次回放/跑用例就按它判");
+async function saveSpecNow(okMsg) {
+  if (!S.spec) return;
+  const {consistency, demo, fault_rows, has_spec_bak, has_tests, test_results, spec_hash, ...spec} = S.spec;
+  const r = await postJSON("/api/spec/save", {id: S.task, spec});
+  if (r.error) { speak("保存失败：" + r.error, true); return; }
+  speak(okMsg);
+  S.spec.inferred = false; $("infTag").style.display = "none"; $("bSpecRestore").style.display = "";
+  await loadProjects(S.task); renderAll(); loadFaultRows();
+}
+$("bStart").onclick = () => { setDockOpen(true); start(); }; $("bPause").onclick = pause; $("bStop").onclick = stop; $("bReset").onclick = reset;
+if ($("bDockToggle")) $("bDockToggle").onclick = () => setDockOpen(!$("simDock").classList.contains("open"));
+$("bPrev").onclick = () => stepBy(-1); $("bNext").onclick = () => stepBy(1);
+
+/* 键盘快捷键：空格 播放/暂停，← → 单步，Home 回到第 0 周期。输入框和按钮上不抢键。 */
+window.addEventListener("keydown", (e) => {
+  const t = e.target;
+  if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.tagName === "BUTTON" || t.isContentEditable)) return;
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === " ") { e.preventDefault(); pause(); }
+  else if (e.key === "ArrowRight") { e.preventDefault(); stepBy(1); }
+  else if (e.key === "ArrowLeft") { e.preventDefault(); stepBy(-1); }
+  else if (e.key === "Home") { e.preventDefault(); stop(); }
+});
+$("bSpeed").onclick = () => { const sp = [1, 2, 4, 8]; S.speed = sp[(sp.indexOf(S.speed) + 1) % sp.length]; $("bSpeed").textContent = S.speed + "×"; speak("回放速度 " + S.speed + " 周期/帧"); };
+$("btnAgent").onclick = () => (S.agentBusy ? stopAgent() : runAgent(S.task));
+
+/* ---------------- 首页：模式切换 + 输入卡片 + 快捷 ---------------- */
+const HERO_SUB = {
+  agent: "一句话描述控制需求，Agent 写 ST、校验、逐周期仿真，改到通过为止",
+  spec: "粘贴题面，AI 生成点表 / 步序 / 联锁草案，逐项确认后写入项目",
+  tests: "用 spec 里的用例跑当前代码，并做变异自检看用例能不能抓住错",
+  trend: "看趋势预警的演示数据，或让模型搜索判定阈值",
+};
+let HERO_MODE = "agent";
+function heroSync() {
+  const p = S.projects.find(x => x.id === S.task);
+  const m = (LLM && LLM.current && LLM.current.model) || "未配置";
+  $("heroProj").textContent = "项目：" + (p ? p.title : S.task);
+  $("heroModel").textContent = "模型：" + m;
+}
+function heroRun() {
+  const text = $("heroPrompt").value.trim();
+  if (HERO_MODE === "agent") {
+    if (S.agentBusy) { stopAgent(); return; }
+    if (S.dirCfg && !S.dirCfg.available) { speak(S.dirCfg.unavailable_reason || "该方向建设中", true); return; }
+    runAgent(S.task, text || undefined);
+  } else if (HERO_MODE === "spec") {
+    if (!text) { speak("先粘贴题面", true); $("heroPrompt").focus(); return; }
+    taskOpen(text);
+  } else if (HERO_MODE === "tests") {
+    showView("fault"); $("bRunTests").click();
+  } else {
+    showView("signal");
+  }
+}
+$("heroModes").querySelectorAll("button").forEach(b => { b.onclick = () => {
+  HERO_MODE = b.dataset.mode;
+  $("heroModes").querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b));
+  $("heroSub").textContent = HERO_SUB[HERO_MODE] || "";
+}; });
+$("heroQuick").querySelectorAll("button").forEach(b => { b.onclick = () => { $("heroPrompt").value = b.dataset.q || ""; $("heroPrompt").focus(); }; });
+$("heroUp").onclick = pickFile;
+$("heroRun").onclick = heroRun;
+$("heroPrompt").addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); heroRun(); } });
+$("recentAll").onclick = () => showView("log");
+$("btnSelf").onclick = () => runAgent("selftest");
+$("bExport").onclick = () => {
+  const rows = S.spec?.fault_rows || [];
+  const head = ["时间", "类型", "来源", "联锁/点位", "周期", "发生了什么", "你要做什么"];
+  const csv = [head.join(",")].concat(rows.map(r => [r.at, (KIND[r.kind] || [r.kind])[0], r.source === "agent" ? "agent" : "回放", r.name, "c" + r.cycle, r.detail, r.action].map(x => '"' + String(x ?? "").replace(/"/g, '""') + '"').join(","))).join("\n");
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["\ufeff" + csv], {type: "text/csv"})); a.download = "faults-" + S.task + ".csv"; a.click();
+  speak("已导出 " + rows.length + " 条故障记录");
+};
+$("bClear").onclick = async () => { const r = await postJSON("/api/faults/clear", {task: S.task}); speak("已清掉本题 " + r.removed + " 条记录"); loadFaultRows(); };
+$("bUseProject").onclick = async () => { await postJSON("/api/code/reset", {task: S.task, view: "base"}); await loadCode(); if (S.trace.length) await replay(true); speak("正在看工程版（候选版仍保留）"); };
+$("bAccept").onclick = () => codeAction("accept", $("bAccept"));
+$("bRollback").onclick = () => codeAction("rollback", $("bRollback"));
+$("bRestore").onclick = () => codeAction("restore", $("bRestore"));
+// 待确认点表行内编辑与联锁编辑已拆至 /js/points_edit.js（H2）。
+
+// 大模型设置、MCP/烧录审批、AI 草案确认已拆至 /js/llm_cfg.js、/js/mcp.js、/js/spec_draft.js（H2）。
+setInterval(tick, 260);
+
+$("ver").textContent = "v18.1 · 工控 ST 仿真验收工作台";
+// 趋势预警 & 阈值自搜索已拆至 /js/signal.js（H2）。
+(async () => {
+  const q = new URLSearchParams(location.search);
+  const hv = (location.hash || "").replace("#", "") || q.get("view");
+  if (hv && $("v-" + hv)) showView(hv);
+  // 先问后端要不要登录：只有配了自己的 key/反代时才有账户 UI
+  await loadAuthStatus();
+  bindAuthUI();
+  await refreshMe();
+  await loadDirections();                 // 先加载方向：主题、欢迎区、可用视图都跟着它
+  await loadProjects(q.get("task") || "");
+  const _firstUser = S.projects.find(p => !p.builtin);
+  const _initTask = q.get("task") || (_firstUser ? _firstUser.id : (S.projects[0] || {}).id || "q1");
+  await loadTask(_initTask);
+  await loadStatsHistory();
+  // 演示/截图辅助：?auto=1&seek=88&view=flow  装入演示流程并直接跳到第 88 周期
+  //   inj=150:DoorLocked=0,90:MotorOverheat=1   在演示注入表上再叠加注入（直接打开故障态）
+  //   agent=selftest|q1                          页面打开后直接跑 agent / 自检
+  if (q.get("auto") === "1") {
+    await start(); S.playing = false;
+    if (q.get("inj")) {
+      q.get("inj").split(",").forEach(part => {
+        const m = part.match(/^\s*(\d+)\s*:\s*(\w+)\s*=\s*([-\d.]+)\s*$/); if (!m) return;
+        inject(parseInt(m[1], 10), {[m[2]]: parseFloat(m[3])});
+      });
+      await replay(true);
+    }
+    const seek = parseInt(q.get("seek") || "0", 10);
+    if (seek > 0) S.cur = Math.min(seek, S.trace.length);
+    if (q.get("view") && $("v-" + q.get("view"))) showView(q.get("view"));
+    renderAll();
+  }
+  if (q.get("agent")) runAgent(q.get("agent"));
+  if (q.get("modal") === "task") taskOpen();   // 截图/排练用
+  // 趋势预警直达：?view=signal&ds=failure&seek=28  （ds = normal|failure|slow|noise）
+  if (q.get("view") === "signal") {
+    await SIG.ready;
+    if (q.get("ds") && SIG.ds.some((d) => d.kind === q.get("ds"))) { SIG.kind = q.get("ds"); $("sigDs").value = SIG.kind; if (typeof syncEnhancedSelect === "function") syncEnhancedSelect($("sigDs")); $("sigDesc").textContent = (SIG.ds.find((d) => d.kind === SIG.kind) || {}).desc || ""; }
+    await sigSet(parseInt(q.get("seek") || "0", 10));
+  }
+})();

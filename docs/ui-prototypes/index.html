@@ -1,0 +1,867 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>gongkong · 5 套原创前端设计方案原型实验室</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; font-family: Inter, "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+  body { overflow: hidden; }
+  .mono { font-family: "JetBrains Mono", "Cascadia Code", Consolas, monospace; font-variant-numeric: tabular-nums; }
+  .num { font-variant-numeric: tabular-nums; }
+
+  /* ======== 顶部方案切换胶囊（?clean=1 时隐藏便于录制演示） ======== */
+  .proto-bar {
+    position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 999;
+    display: flex; align-items: center; gap: 3px; padding: 4px;
+    background: rgba(18, 18, 22, 0.88); border: 1px solid rgba(255,255,255,0.14);
+    border-radius: 999px; backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+    box-shadow: 0 10px 30px rgba(0,0,0,0.32);
+    max-width: calc(100vw - 24px); overflow-x: auto;
+  }
+  body.clean-mode .proto-bar { display: none; }
+  .proto-bar button {
+    border: 0; background: transparent; color: rgba(255,255,255,0.72);
+    font-size: 12px; font-weight: 500; padding: 6px 12px; border-radius: 999px;
+    cursor: pointer; white-space: nowrap; transition: all 140ms ease; font-family: inherit;
+  }
+  .proto-bar button:hover { color: #fff; background: rgba(255,255,255,0.08); }
+  .proto-bar button.on { background: #fff; color: #111; font-weight: 600; }
+
+  .stage { width: 100%; height: 100%; display: none; overflow: auto; }
+  .stage.active { display: block; animation: stageIn 320ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+  @keyframes stageIn { from { opacity: 0.4; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+
+  /* 通用演示光标（仅录制脚本驱动） */
+  #demoCursor {
+    position: fixed; width: 18px; height: 18px; border-radius: 50%;
+    border: 2px solid #fff; background: rgba(59,130,246,0.65);
+    box-shadow: 0 2px 10px rgba(0,0,0,0.35);
+    pointer-events: none; z-index: 2000; transform: translate(-50%, -50%);
+    transition: left 360ms cubic-bezier(0.22,1,0.36,1), top 360ms cubic-bezier(0.22,1,0.36,1), transform 140ms ease;
+    display: none;
+  }
+  #demoCursor.click { transform: translate(-50%, -50%) scale(0.72); background: rgba(239,68,68,0.8); }
+
+  /* 轻提示 */
+  #protoToast {
+    position: fixed; right: 20px; bottom: 20px; z-index: 1500;
+    padding: 9px 14px; border-radius: 10px; font-size: 12.5px; font-weight: 600;
+    background: rgba(18,18,22,0.9); color: #fff; border: 1px solid rgba(255,255,255,0.16);
+    opacity: 0; transform: translateY(8px); transition: all 200ms ease; pointer-events: none;
+  }
+  #protoToast.show { opacity: 1; transform: translateY(0); }
+
+  /* =====================================================================
+     方案 A · 纸白工程台（原创极简技术规范风 · 融合实训评分与版本分层）
+     ===================================================================== */
+  #stage-a { background: #f4f3ef; color: #1f2328; padding: 54px 28px 36px; }
+  body.clean-mode #stage-a { padding-top: 24px; }
+  .a-sheet {
+    max-width: 1060px; margin: 0 auto; background: #fffdf9;
+    border: 1px solid #dfdcd3; border-radius: 4px;
+    box-shadow: 0 2px 10px rgba(30,28,24,0.04); padding: 22px 36px;
+  }
+  .a-topmeta {
+    display: flex; align-items: center; justify-content: space-between;
+    border-bottom: 1px solid #e5e2d9; padding-bottom: 10px; margin-bottom: 18px;
+    font-size: 12px; color: #646057;
+  }
+  .a-sheet h1 { font-size: 25px; font-weight: 700; letter-spacing: -0.3px; margin: 0 0 6px; color: #141413; }
+  .a-lead { font-size: 13.5px; color: #4c4a45; margin: 0 0 10px; line-height: 1.62; }
+  .a-links { font-size: 12.5px; margin-bottom: 20px; display: flex; gap: 14px; flex-wrap: wrap; }
+  .a-links button {
+    border: 0; background: transparent; padding: 0; font-size: 12.5px; font-family: inherit;
+    color: #1d5fb4; border-bottom: 1px solid rgba(29,95,180,0.3); cursor: pointer;
+  }
+  .a-links button.on { font-weight: 700; border-bottom-color: #1d5fb4; }
+  .a-sheet h2 {
+    font-size: 16px; font-weight: 700; margin: 20px 0 10px;
+    padding-bottom: 6px; border-bottom: 1px solid #e8e5dc; color: #1a1918;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .a-grid2 { display: grid; grid-template-columns: 1.2fr 1fr; gap: 20px; align-items: start; }
+  .a-steps { margin: 0; padding-left: 20px; font-size: 13px; line-height: 1.72; color: #2f2e2b; }
+  .a-steps li { margin-bottom: 5px; padding: 3px 6px; border-radius: 3px; transition: background 180ms ease; }
+  .a-steps li.active-step { background: #eef4fc; }
+  .a-composer { background: #faf9f5; border: 1px solid #d7d3c8; border-radius: 4px; padding: 13px; }
+  .a-composer textarea {
+    width: 100%; min-height: 82px; border: 1px solid #d9d5ca; border-radius: 3px;
+    background: #fff; padding: 8px 10px; font-size: 13px; font-family: inherit; resize: none; color: #1d1d1b;
+  }
+  .a-comp-ft { display: flex; align-items: center; justify-content: space-between; margin-top: 9px; font-size: 12px; color: #6c685f; gap: 8px; }
+  .a-btn {
+    border: 1px solid #1d1d1b; background: #1d1d1b; color: #fff;
+    padding: 6px 14px; border-radius: 3px; font-size: 12.5px; font-weight: 600; cursor: pointer;
+    transition: opacity 140ms ease, transform 120ms ease;
+  }
+  .a-btn:active { transform: scale(0.97); }
+  .a-btn.ghost { background: #fff; color: #1d1d1b; border-color: #c8c4b8; }
+  .a-table { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-top: 6px; }
+  .a-table th, .a-table td { border: 1px solid #e2dfd6; padding: 8px 11px; text-align: left; }
+  .a-table th { background: #f3f1eb; font-weight: 600; color: #2b2926; }
+  .a-table tr:hover td { background: #faf8f2; }
+  .a-chip {
+    display: inline-block; padding: 1px 6px; border-radius: 3px;
+    background: #efede6; border: 1px solid #d9d6cc; font-size: 11px; color: #2c2a27;
+  }
+  .a-chip.ok { background: #eaf5ee; border-color: #b7dec3; color: #166534; }
+  .a-chip.warn { background: #fdf3e1; border-color: #ebd0a0; color: #92400e; }
+  .a-note {
+    margin-top: 14px; padding: 9px 13px; border-left: 3px solid #1d5fb4;
+    background: #f5f7fa; font-size: 12px; color: #3c424b; line-height: 1.58;
+  }
+  .a-score-bar {
+    display: flex; align-items: center; gap: 12px; padding: 9px 12px;
+    background: #f3f6f4; border: 1px solid #cfe0d5; border-radius: 4px; margin-top: 10px;
+    font-size: 12.5px;
+  }
+  .a-score-track { flex: 1; height: 7px; background: #dde5e0; border-radius: 99px; overflow: hidden; }
+  .a-score-fill { height: 100%; background: #166534; width: 0%; transition: width 600ms cubic-bezier(0.22,1,0.36,1); }
+
+  /* =====================================================================
+     方案 B · 触感仪表盘 Bento（原创工业物理仪器风格）
+     ===================================================================== */
+  #stage-b {
+    background: radial-gradient(circle at 20% 10%, #f7f0df 0%, #ebe1c9 58%, #e2d6b9 100%);
+    color: #201d18; padding: 56px 30px 28px;
+  }
+  body.clean-mode #stage-b { padding-top: 24px; }
+  .b-wrap { max-width: 1200px; margin: 0 auto; display: grid; grid-template-columns: 224px minmax(0, 1fr); gap: 22px; align-items: center; min-height: calc(100vh - 64px); }
+  .b-intro .b-eyebrow { font-size: 11px; font-weight: 700; letter-spacing: 0.8px; color: #7a6f59; margin-bottom: 8px; }
+  .b-intro .b-new { background: #e86a28; color: #fff; padding: 1px 6px; border-radius: 4px; font-size: 9.5px; margin-left: 6px; }
+  .b-intro h1 { font-size: 31px; line-height: 1.1; margin: 0 0 6px; letter-spacing: -0.6px; }
+  .b-intro .b-sub { font-size: 12px; color: #7e7460; margin-bottom: 20px; }
+  .b-route { font-size: 20px; font-weight: 800; margin-bottom: 4px; }
+  .b-route-sm { font-size: 11px; color: #7d7360; margin-bottom: 16px; }
+  .b-big { font-size: 25px; font-weight: 700; color: #1b1814; }
+  .b-big-sm { font-size: 11px; color: #7d7360; margin-bottom: 16px; }
+  .b-nav { display: flex; flex-direction: column; gap: 6px; }
+  .b-nav button {
+    border: 1px solid rgba(32,29,24,0.12); background: rgba(255,250,238,0.68);
+    color: #363026; border-radius: 10px; padding: 8px 12px; text-align: left; font-size: 12.5px; font-weight: 600; cursor: pointer;
+    transition: all 160ms ease;
+  }
+  .b-nav button.on { background: #221f1a; color: #f6eedb; border-color: #221f1a; }
+
+  .b-board {
+    background: #fbf6e9; border: 1px solid rgba(40,34,24,0.12);
+    border-radius: 22px; padding: 17px;
+    box-shadow: 0 28px 60px -24px rgba(68,54,32,0.28), inset 0 1px 0 rgba(255,255,255,0.85);
+    display: grid; grid-template-columns: 1.05fr 0.85fr 1.1fr; gap: 13px;
+  }
+  .b-card {
+    background: #f4ecda; border: 1px solid rgba(45,38,26,0.10);
+    border-radius: 16px; padding: 14px; position: relative;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.75);
+    transition: transform 200ms ease, box-shadow 200ms ease;
+  }
+  .b-card:hover { transform: translateY(-2px); box-shadow: 0 10px 22px -12px rgba(60,46,24,0.26); }
+  .b-card.dark { background: #1c1a17; color: #f4ede0; border-color: #2f2b25; box-shadow: inset 0 1px 0 rgba(255,255,255,0.06); }
+  .b-card.orange { background: #e86a28; color: #fff; border-color: #cf591d; }
+  .b-lbl { font-size: 10px; font-weight: 700; letter-spacing: 0.7px; opacity: 0.65; margin-bottom: 9px; display: flex; justify-content: space-between; }
+  .b-flaps { display: flex; gap: 5px; margin: 8px 0 12px; }
+  .b-flap {
+    width: 34px; height: 46px; border-radius: 6px; background: #11100e; color: #f8f2e4;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 22px; font-weight: 800; font-family: "JetBrains Mono", Consolas, monospace;
+    position: relative; box-shadow: inset 0 -2px 0 rgba(255,255,255,0.08), 0 3px 6px rgba(0,0,0,0.3);
+    transition: transform 260ms ease;
+  }
+  .b-flap.flip { transform: rotateX(90deg); }
+  .b-flap::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: rgba(255,255,255,0.14); }
+  .b-row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin-top: 9px; }
+  .b-dial {
+    width: 112px; height: 112px; margin: 6px auto; border-radius: 50%;
+    background: #fcf8ef; border: 2px solid #d7cbb3; position: relative;
+    box-shadow: inset 0 4px 12px rgba(60,48,26,0.09);
+    display: flex; align-items: center; justify-content: center; flex-direction: column;
+  }
+  .b-dial .b-needle {
+    position: absolute; width: 2.5px; height: 40px; background: #e86a28; bottom: 50%; left: calc(50% - 1.25px);
+    transform-origin: bottom center; transform: rotate(28deg); border-radius: 2px;
+    transition: transform 650ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+  .b-dial .b-dot { width: 8px; height: 8px; border-radius: 50%; background: #201d18; z-index: 2; }
+  .b-dial b { font-size: 16px; margin-top: 32px; }
+  .b-ticket { background: #fffdf7; border: 1px solid #dfd4bc; border-radius: 12px; padding: 11px 12px; font-size: 11.5px; }
+  .b-ticket-hd { font-size: 17px; font-weight: 800; display: flex; justify-content: space-between; margin: 4px 0; }
+  .b-bar-track { height: 7px; border-radius: 99px; background: rgba(255,255,255,0.15); overflow: hidden; margin-top: 8px; }
+  .b-bar-fill { height: 100%; border-radius: 99px; background: #e86a28; transition: width 600ms ease; }
+  .b-pulse { stroke-dasharray: 8 10; animation: bdash 2.2s linear infinite; }
+  @keyframes bdash { to { stroke-dashoffset: -36; } }
+  .b-runbtn {
+    border: 0; background: #221f1a; color: #f6eedb; border-radius: 999px;
+    padding: 7px 15px; font-size: 12px; font-weight: 600; cursor: pointer;
+  }
+  .b-prompt-bar {
+    grid-column: 1 / -1; display: flex; gap: 10px; align-items: center;
+    background: #fffdf7; border: 1px solid #d9cfb8; border-radius: 14px; padding: 8px 10px;
+  }
+  .b-prompt-bar input { flex: 1; border: 0; background: transparent; font-size: 13px; outline: none; font-family: inherit; color: #1e1b16; }
+
+  /* =====================================================================
+     方案 C · 悬浮灵动岛工作台（原创极光暗底 + 三段胶囊岛）
+     ===================================================================== */
+  #stage-c {
+    background:
+      radial-gradient(65% 60% at 22% 18%, rgba(88, 62, 168, 0.56) 0%, transparent 65%),
+      radial-gradient(58% 60% at 84% 72%, rgba(44, 72, 148, 0.44) 0%, transparent 62%),
+      radial-gradient(50% 45% at 52% 48%, rgba(124, 58, 138, 0.28) 0%, transparent 68%),
+      #100d1c;
+    color: #f4f3f8; padding: 62px 32px 100px;
+  }
+  body.clean-mode #stage-c { padding-top: 28px; }
+  .c-main { max-width: 960px; margin: 0 auto; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: calc(100vh - 140px); gap: 22px; }
+  .c-badge {
+    font-size: 11.5px; color: rgba(255,255,255,0.78); padding: 5px 13px; border-radius: 999px;
+    background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12); backdrop-filter: blur(18px);
+  }
+  .c-main h1 { font-size: 31px; font-weight: 600; letter-spacing: -0.5px; margin: 0; text-align: center; }
+  .c-composer {
+    width: min(740px, 100%); border-radius: 22px; padding: 16px 18px;
+    background: rgba(24, 21, 38, 0.62); border: 1px solid rgba(255,255,255,0.14);
+    backdrop-filter: blur(28px) saturate(160%);
+    box-shadow: 0 24px 60px -16px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,255,255,0.18);
+  }
+  .c-composer textarea {
+    width: 100%; min-height: 82px; border: 0; background: transparent; color: #f6f5fa;
+    font-size: 14px; font-family: inherit; resize: none; outline: none; line-height: 1.6;
+  }
+  .c-comp-ft { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; gap: 8px; }
+  .c-chip-row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .c-chip {
+    font-size: 12px; padding: 5px 11px; border-radius: 999px; color: rgba(255,255,255,0.78);
+    background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.12); cursor: pointer;
+    transition: background 150ms ease;
+  }
+  .c-chip:hover { background: rgba(255,255,255,0.15); }
+  .c-send { border: 0; border-radius: 999px; padding: 8px 18px; font-size: 12.5px; font-weight: 600; background: #fff; color: #161326; cursor: pointer; }
+  .c-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; width: min(740px, 100%); }
+  .c-mini {
+    border-radius: 18px; padding: 14px 16px;
+    background: rgba(255,255,255,0.055); border: 1px solid rgba(255,255,255,0.11);
+    backdrop-filter: blur(22px); transition: transform 180ms ease, border-color 180ms ease;
+  }
+  .c-mini:hover { transform: translateY(-2px); border-color: rgba(167,139,250,0.45); }
+  .c-mini .k { font-size: 11px; color: rgba(255,255,255,0.58); margin-bottom: 4px; }
+  .c-mini .v { font-size: 20px; font-weight: 700; }
+  .c-mini .s { font-size: 11px; color: #6ee7b7; margin-top: 2px; }
+  .c-dock-wrap { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; z-index: 50; }
+  .c-island {
+    display: flex; align-items: center; gap: 12px; height: 50px; padding: 0 16px;
+    border-radius: 999px; background: rgba(24, 20, 36, 0.72); border: 1px solid rgba(255,255,255,0.16);
+    backdrop-filter: blur(28px) saturate(180%);
+    box-shadow: 0 16px 40px rgba(0,0,0,0.48), inset 0 1px 0 rgba(255,255,255,0.22);
+    font-size: 12px; white-space: nowrap; transition: all 240ms cubic-bezier(0.22,1,0.36,1);
+  }
+  .c-island.active { border-color: rgba(167,139,250,0.52); padding: 0 18px; }
+  .c-island.running { border-color: rgba(52,211,153,0.65); box-shadow: 0 16px 40px rgba(16,185,129,0.24), inset 0 1px 0 rgba(255,255,255,0.28); }
+  .c-wave { display: inline-flex; align-items: center; gap: 2.5px; height: 18px; }
+  .c-wave i { display: block; width: 3px; border-radius: 2px; background: #c4b5fd; animation: cwave 1.1s ease-in-out infinite; }
+  .c-island.running .c-wave i { background: #34d399; animation-duration: 0.6s; }
+  .c-wave i:nth-child(2) { animation-delay: 0.15s; }
+  .c-wave i:nth-child(3) { animation-delay: 0.3s; }
+  .c-wave i:nth-child(4) { animation-delay: 0.45s; }
+  @keyframes cwave { 0%,100% { height: 5px; } 50% { height: 16px; } }
+  .c-ic-btn {
+    width: 34px; height: 34px; border-radius: 10px; border: 0;
+    background: rgba(255,255,255,0.08); color: #f1f0f8; font-size: 13px; font-weight: 600;
+    cursor: pointer; display: inline-flex; align-items: center; justify-content: center; position: relative;
+    transition: transform 150ms ease, background 150ms ease;
+  }
+  .c-ic-btn:hover, .c-ic-btn.on { background: rgba(255,255,255,0.22); transform: translateY(-2px); }
+  .c-dot { position: absolute; top: -2px; right: -2px; width: 8px; height: 8px; border-radius: 50%; background: #f59e0b; border: 1.5px solid #181424; }
+
+  /* =====================================================================
+     方案 D · 暖琥珀焦糖玻璃 Bento（原创暖色看板风格）
+     ===================================================================== */
+  #stage-d {
+    background:
+      radial-gradient(60% 70% at 15% 20%, #b57c50 0%, transparent 62%),
+      radial-gradient(55% 60% at 85% 75%, #8a5636 0%, transparent 65%),
+      linear-gradient(135deg, #c9a27e 0%, #9b6b45 45%, #5c3c27 100%);
+    color: #241710; padding: 56px 26px 26px;
+  }
+  body.clean-mode #stage-d { padding-top: 24px; }
+  .d-shell { max-width: 1240px; margin: 0 auto; display: grid; grid-template-columns: 204px minmax(0, 1fr) 240px; gap: 15px; min-height: calc(100vh - 60px); }
+  .d-rail {
+    background: rgba(48, 28, 17, 0.56); border: 1px solid rgba(255,235,214,0.20);
+    border-radius: 22px; padding: 16px 12px; color: #f8e8d6;
+    backdrop-filter: blur(26px) saturate(140%); display: flex; flex-direction: column; gap: 4px;
+    box-shadow: 0 20px 50px rgba(32,16,8,0.28);
+  }
+  .d-brand { font-size: 14px; font-weight: 700; padding: 4px 10px 12px; display: flex; align-items: center; gap: 8px; }
+  .d-search { background: rgba(255,238,220,0.12); border: 1px solid rgba(255,235,214,0.18); border-radius: 999px; padding: 7px 12px; font-size: 11.5px; color: rgba(255,240,225,0.72); margin-bottom: 8px; }
+  .d-grp { font-size: 10px; letter-spacing: 0.7px; color: rgba(255,235,214,0.5); padding: 8px 10px 3px; }
+  .d-nav { border: 0; background: transparent; color: rgba(255,242,228,0.82); text-align: left; padding: 8px 12px; border-radius: 12px; font-size: 12.5px; cursor: pointer; display: flex; justify-content: space-between; transition: all 160ms ease; }
+  .d-nav.on { background: #fbf0df; color: #2b180e; font-weight: 700; }
+  .d-center { display: flex; flex-direction: column; gap: 15px; }
+  .d-hero {
+    background: linear-gradient(135deg, #d85334 0%, #c14025 100%);
+    color: #fff8f0; border-radius: 24px; padding: 22px 26px;
+    display: grid; grid-template-columns: 1.25fr 170px; gap: 16px; align-items: center;
+    box-shadow: 0 24px 48px -16px rgba(96,26,12,0.45), inset 0 1px 0 rgba(255,255,255,0.28);
+  }
+  .d-hero h2 { font-size: 24px; line-height: 1.22; margin: 0 0 8px; }
+  .d-hero p { font-size: 12px; opacity: 0.88; margin: 0 0 14px; }
+  .d-hero-kpis { display: flex; gap: 20px; margin-bottom: 14px; }
+  .d-hero-kpis b { display: block; font-size: 20px; }
+  .d-hero-kpis span { font-size: 11px; opacity: 0.8; }
+  .d-pill-btn { border: 0; border-radius: 999px; padding: 8px 16px; font-size: 12px; font-weight: 700; cursor: pointer; margin-right: 8px; }
+  .d-pill-btn.solid { background: #fbf0df; color: #2b180e; }
+  .d-pill-btn.ghost { background: rgba(255,255,255,0.18); color: #fff; }
+  #dRingArc { transition: stroke-dasharray 700ms cubic-bezier(0.22,1,0.36,1); }
+  .d-kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .d-glass {
+    background: rgba(252, 238, 218, 0.72); border: 1px solid rgba(255,248,238,0.62);
+    border-radius: 20px; padding: 14px 16px; backdrop-filter: blur(22px);
+    box-shadow: 0 12px 28px -12px rgba(46,24,10,0.22); transition: transform 180ms ease;
+  }
+  .d-glass:hover { transform: translateY(-4px); }
+  .d-glass.alert { background: linear-gradient(155deg, rgba(212,72,44,0.92), rgba(168,46,24,0.92)); color: #fff7ef; border-color: rgba(255,214,200,0.3); }
+  .d-kpi-v { font-size: 25px; font-weight: 800; letter-spacing: -0.5px; margin: 8px 0 2px; }
+  .d-kpi-k { font-size: 11px; opacity: 0.72; }
+  .d-list-card { display: flex; flex-direction: column; gap: 8px; }
+  .d-task { background: rgba(255,246,232,0.68); border: 1px solid rgba(255,255,255,0.55); border-radius: 14px; padding: 11px 14px; display: flex; align-items: center; justify-content: space-between; font-size: 12.5px; transition: transform 160ms ease; }
+  .d-task:hover { transform: translateX(3px); }
+  .d-side { background: rgba(250, 236, 216, 0.78); border: 1px solid rgba(255,248,238,0.65); border-radius: 22px; padding: 16px; backdrop-filter: blur(22px); display: flex; flex-direction: column; gap: 12px; }
+  .d-cal-row { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; text-align: center; font-size: 11px; }
+  .d-cal-row span { padding: 5px 0; border-radius: 7px; }
+  .d-cal-row span.on { background: #d85334; color: #fff; font-weight: 700; }
+  .d-ev { background: rgba(255,250,242,0.72); border-left: 3px solid #d85334; border-radius: 8px; padding: 8px 10px; font-size: 11.5px; }
+
+  /* =====================================================================
+     方案 E · 香槟金液态分析台（原创金属磨砂看板风格）
+     ===================================================================== */
+  #stage-e {
+    background:
+      radial-gradient(50% 60% at 15% 85%, #8c6a43 0%, transparent 65%),
+      radial-gradient(45% 55% at 88% 18%, #e5cba0 0%, transparent 60%),
+      linear-gradient(140deg, #b59a74 0%, #8f7450 50%, #5e4b34 100%);
+    color: #1f1b15; padding: 56px 30px 72px;
+  }
+  body.clean-mode #stage-e { padding-top: 30px; }
+  .e-frame {
+    max-width: 1180px; margin: 0 auto; background: rgba(242, 230, 206, 0.56);
+    border: 1px solid rgba(255, 245, 224, 0.65); border-radius: 26px; padding: 24px 28px;
+    backdrop-filter: blur(30px) saturate(135%);
+    box-shadow: 0 34px 70px -24px rgba(32,22,10,0.48), inset 0 1.5px 0 rgba(255,250,238,0.85);
+    display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 22px;
+  }
+  .e-rail { background: rgba(255, 247, 232, 0.42); border: 1px solid rgba(255,250,238,0.55); border-radius: 999px; padding: 10px 6px; display: flex; flex-direction: column; align-items: center; gap: 10px; height: fit-content; }
+  .e-dotbtn { width: 38px; height: 38px; border-radius: 50%; border: 0; background: transparent; color: #3a3125; font-size: 11px; font-weight: 700; cursor: pointer; transition: all 160ms ease; }
+  .e-dotbtn.on { background: #fff9ec; color: #1b1710; box-shadow: 0 4px 12px rgba(0,0,0,0.14); }
+  .e-hd { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+  .e-hd h1 { font-size: 24px; margin: 0; font-weight: 700; letter-spacing: -0.4px; }
+  .e-cta { border: 0; background: #1e1a14; color: #f6ecd7; border-radius: 999px; padding: 8px 16px; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .e-top { display: grid; grid-template-columns: 1.55fr 1fr; gap: 14px; margin-bottom: 14px; }
+  .e-panel { background: rgba(255, 246, 228, 0.42); border: 1px solid rgba(255,250,238,0.52); border-radius: 20px; padding: 18px 20px; }
+  .e-bars-wrap { display: flex; align-items: flex-end; justify-content: space-between; gap: 22px; }
+  .e-stat-big { font-size: 32px; font-weight: 700; letter-spacing: -0.8px; margin: 4px 0; }
+  .e-bars { display: flex; align-items: flex-end; gap: 12px; height: 118px; }
+  .e-bar { width: 28px; border-radius: 8px; background: rgba(255,250,238,0.68); border: 1px solid rgba(255,255,255,0.6); transition: height 520ms cubic-bezier(0.22,1,0.36,1), background 200ms ease; }
+  .e-bar.peak { background: #e6612a; border-color: #d64f18; }
+  .e-toggle-row { display: flex; align-items: center; justify-content: space-between; padding: 9px 0; border-bottom: 1px solid rgba(31,27,21,0.08); font-size: 12.5px; }
+  .e-toggle-row:last-child { border-bottom: 0; }
+  .e-sw { width: 34px; height: 19px; border-radius: 999px; background: #d95a26; position: relative; cursor: pointer; transition: background 180ms ease; border: 0; }
+  .e-sw::after { content: ""; position: absolute; right: 2px; top: 2px; width: 15px; height: 15px; border-radius: 50%; background: #fff; transition: transform 180ms ease; }
+  .e-sw.off { background: rgba(31,27,21,0.22); }
+  .e-sw.off::after { transform: translateX(-15px); }
+  .e-rings { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; }
+  .e-rcard { background: rgba(255, 248, 234, 0.56); border: 1px solid rgba(255,255,255,0.62); border-radius: 18px; padding: 14px 10px; text-align: center; transition: transform 180ms ease; }
+  .e-rcard:hover { transform: translateY(-3px); }
+  .e-rcard circle.e-arc { transition: stroke-dasharray 650ms cubic-bezier(0.22,1,0.36,1); }
+  .e-rcard b { display: block; font-size: 12.5px; margin-top: 8px; }
+  .e-rcard span { display: block; font-size: 10.5px; color: #5f5340; margin-top: 2px; }
+  .e-bottom-dock {
+    position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+    background: rgba(242, 230, 206, 0.72); border: 1px solid rgba(255,250,238,0.72);
+    backdrop-filter: blur(24px); border-radius: 999px; padding: 6px 14px;
+    display: flex; gap: 18px; align-items: center; font-size: 12px; font-weight: 600; color: #2b241a;
+    box-shadow: 0 14px 32px rgba(32,22,10,0.28);
+  }
+  .e-bottom-dock .e-plus { width: 28px; height: 28px; border-radius: 50%; background: #fff8ea; color: #1e1a14; display: inline-flex; align-items: center; justify-content: center; font-size: 16px; }
+</style>
+</head>
+<body>
+
+<nav class="proto-bar" aria-label="切换前端方案原型">
+  <button type="button" class="on" data-s="a">A · 纸白工程台</button>
+  <button type="button" data-s="b">B · 触感仪表盘</button>
+  <button type="button" data-s="c">C · 悬浮灵动岛</button>
+  <button type="button" data-s="d">D · 暖琥珀玻璃</button>
+  <button type="button" data-s="e">E · 香槟金分析</button>
+</nav>
+<div id="demoCursor"></div>
+<div id="protoToast"></div>
+
+<!-- ==================== 方案 A · 纸白工程台 ==================== -->
+<section class="stage active" id="stage-a">
+  <div class="a-sheet">
+    <div class="a-topmeta">
+      <span><b class="mono">gongkong</b> · 工控智能体工作台 · <span class="mono">V0.18.7</span></span>
+      <span>项目：水罐液位控制 · 方向：PLC 编程 · 原创纸白工程规范</span>
+    </div>
+    <h1>水罐液位控制 · 离线校验与实训台</h1>
+    <p class="a-lead">在本机完成 ST 逻辑编写、点表核对、逐周期仿真与自动评分；通过后导出 PDF 验收报告与 TIA Portal <span class="mono">.scl</span> 外部源文件。</p>
+    <div class="a-links">
+      <button type="button" class="on" data-atab="flow">校验与实训流程</button>
+      <button type="button" data-atab="tools">外部工具清单（7 项）</button>
+      <button type="button" data-atab="tier">版本分层概览</button>
+    </div>
+
+    <div id="aPanelFlow">
+      <h2>控制流程与任务下发 <span class="a-chip ok" id="aStatusChip">L0 只读就绪</span></h2>
+      <div class="a-grid2">
+        <ol class="a-steps" id="aSteps">
+          <li class="active-step"><b>需求转 ST</b>：输入控制逻辑，留空则直接校验当前工程代码。</li>
+          <li><b>点表核对</b>：自动检查 <span class="a-chip mono">DI_START</span>、<span class="a-chip mono">AI_LEVEL</span>、<span class="a-chip mono">DO_PUMP</span> 一致性。</li>
+          <li><b>联锁回放</b>：逐周期运行 5 条安全联锁，定位越限报警与急停优先级。</li>
+          <li><b>实训评分（原创）</b>：基于测试用例与联锁通过率自动计算得分，便于教学考核复盘。</li>
+        </ol>
+        <div class="a-composer">
+          <textarea id="aPrompt" placeholder="描述控制需求，如：Start 按下后 Pump 自锁，液位高于 90% 或 Stop 按下立即停泵…"></textarea>
+          <div class="a-comp-ft">
+            <span>模型：<span class="mono">deepseek-chat</span></span>
+            <div style="display:flex;gap:6px">
+              <button type="button" class="a-btn ghost" id="aImportBtn">导入 .st</button>
+              <button type="button" class="a-btn" id="aRunBtn">运行校验 ↑</button>
+            </div>
+          </div>
+          <div class="a-score-bar">
+            <span>仿真考核得分</span>
+            <div class="a-score-track"><div class="a-score-fill" id="aScoreFill"></div></div>
+            <b class="mono" id="aScoreTxt">—</b>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <h2>核心模块与交付分层（原创功能矩阵）</h2>
+    <table class="a-table">
+      <thead><tr><th style="width:160px">功能模块</th><th>社区基础版（本地开源）</th><th>企业扩展包（私有交付）</th></tr></thead>
+      <tbody>
+        <tr><td><b>PLC 逻辑与仿真</b></td><td>内置示例工程、ST 语法检查与逐周期回放</td><td>行业模板工程库 + 批量回归用例集</td></tr>
+        <tr><td><b>外部工具协同</b></td><td>单列工具清单：自行官方下载后自动探测挂载</td><td>内网镜像包 + 签名锁与跨团队策略模板</td></tr>
+        <tr><td><b>模型 API 接口</b></td><td>普通用户与管理员均可配置 22 个官方预设</td><td>内网私有网关与配额审计报表</td></tr>
+        <tr><td><b>安全与验收交付</b></td><td>PDF 验收报告 + 单机 L0/L1/L2 隔离</td><td>多租户 RBAC + G2 全局急停 + Docker 交付</td></tr>
+      </tbody>
+    </table>
+    <div class="a-note">边界声明：离线仿真与自动评分仅用于逻辑校验与培训复盘，不替代现场电气调试与安全评估。</div>
+  </div>
+</section>
+
+<!-- ==================== 方案 B · 触感仪表盘 Bento ==================== -->
+<section class="stage" id="stage-b">
+  <div class="b-wrap">
+    <div class="b-intro">
+      <div class="b-eyebrow">DIRECTION B <span class="b-new">触感</span></div>
+      <h1>工控仪表盘</h1>
+      <div class="b-sub">Tactile Industrial Console</div>
+      <div class="b-route">PLC → 仿真</div>
+      <div class="b-route-sm">水罐液位控制 · 实训自动评分</div>
+      <div class="b-big num">7 点 · 5 联锁</div>
+      <div class="b-big-sm">扫描周期 10 ms · 离线受控</div>
+      <div class="b-nav" id="bNav">
+        <button type="button" class="on">⌂ 仪表首页</button>
+        <button type="button">≡ 点表与步序</button>
+        <button type="button">✓ 实训评分</button>
+        <button type="button">⇄ 外部工具 (7)</button>
+        <button type="button">⚙ 模型 API (22)</button>
+      </div>
+    </div>
+
+    <div class="b-board">
+      <div class="b-card">
+        <div class="b-lbl"><span>● SYSTEM STATUS</span><span id="bStepTag">S03</span></div>
+        <div class="b-flaps" id="bFlaps">
+          <div class="b-flap">R</div><div class="b-flap">U</div><div class="b-flap">N</div><div class="b-flap">0</div><div class="b-flap">3</div>
+        </div>
+        <div style="font-size:11px;color:#6e6452" id="bStatusSub">● L0 只读就绪 · 最近运行 12 次</div>
+        <div class="b-row2">
+          <div class="b-card" style="padding:10px;background:#fffdf7">
+            <div class="b-lbl" style="margin-bottom:2px"><span>CYCLE</span><span>MS</span></div>
+            <div style="font-size:23px;font-weight:800" class="num">10<small style="font-size:12px">ms</small></div>
+            <div style="font-size:10px;color:#7a705d">扫描周期</div>
+          </div>
+          <div class="b-card dark" style="padding:10px">
+            <div class="b-lbl" style="margin-bottom:2px"><span>SCORE</span><span>%</span></div>
+            <div style="font-size:23px;font-weight:800;color:#fbbf24" class="num" id="bScoreVal">96</div>
+            <div style="font-size:10px;opacity:0.7">实训自动分</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="b-card" style="display:flex;flex-direction:column;justify-content:space-between;align-items:center">
+        <div class="b-lbl" style="width:100%"><span>TANK LEVEL</span><span>AI_01</span></div>
+        <div class="b-dial">
+          <div class="b-needle" id="bNeedle"></div>
+          <div class="b-dot"></div>
+          <b class="num" id="bLevelTxt">68%</b>
+        </div>
+        <div style="font-size:11.5px;color:#655b48">上限联锁 90% · 下限 15%</div>
+      </div>
+
+      <div class="b-card dark" style="display:flex;flex-direction:column;justify-content:space-between">
+        <div class="b-lbl"><span>GONGKONG · PLC</span><span>V0.18.7</span></div>
+        <div style="display:flex;justify-content:space-between;align-items:baseline;font-size:25px;font-weight:800">
+          <span>DI</span><span style="color:#e86a28;font-size:16px">───→</span><span>DO</span>
+        </div>
+        <svg viewBox="0 0 260 106" style="width:100%;height:106px">
+          <circle cx="130" cy="68" r="54" fill="none" stroke="rgba(255,255,255,0.12)" stroke-dasharray="3 4"/>
+          <path d="M40 70 Q130 14 220 70" fill="none" stroke="#e86a28" stroke-width="2.5" class="b-pulse"/>
+          <circle cx="40" cy="70" r="5" fill="#fff"/><circle cx="130" cy="42" r="5" fill="#e86a28"/><circle cx="220" cy="70" r="5" fill="#10b981"/>
+          <text x="26" y="90" fill="rgba(255,255,255,0.65)" font-size="10">输入点</text>
+          <text x="114" y="26" fill="#fbbf24" font-size="10">ST 逻辑</text>
+          <text x="200" y="90" fill="rgba(255,255,255,0.65)" font-size="10">输出泵阀</text>
+        </svg>
+        <div style="display:flex;justify-content:space-between;font-size:11px;opacity:0.78">
+          <span>● 语法检查通过</span><span>0 违约 · 0 阻塞</span>
+        </div>
+      </div>
+
+      <div class="b-card" style="display:grid;grid-template-columns:1.1fr 0.9fr;gap:10px;padding:10px">
+        <div class="b-ticket">
+          <div style="font-size:10px;color:#7a705d;font-weight:700">ACCEPTANCE PASS</div>
+          <div class="b-ticket-hd"><span>Q1</span><span style="color:#e86a28">→</span><span>OK</span></div>
+          <div style="color:#5c5343">SHA-256: <span class="mono">9f4c…e821</span></div>
+          <div style="margin-top:8px;border-top:1px dashed #d3c6ab;padding-top:6px;font-size:10.5px;color:#6b6250">签发人：local · 离线通过</div>
+        </div>
+        <div class="b-card orange" style="padding:11px">
+          <div class="b-lbl" style="opacity:0.9"><span>SAFETY</span><span>L2</span></div>
+          <div style="font-size:22px;font-weight:800">G2</div>
+          <div style="font-size:11px;opacity:0.92;margin-top:4px">真机急停就绪<br/>待审批单：0</div>
+        </div>
+      </div>
+
+      <div class="b-card">
+        <div class="b-lbl"><span>STEP SEQUENCE</span><span>3 STEPS</span></div>
+        <svg viewBox="0 0 220 92" style="width:100%;height:92px">
+          <path d="M18 68 L78 50 L140 56 L198 26" fill="none" stroke="#c8bc9e" stroke-width="4" stroke-linecap="round"/>
+          <path d="M18 68 L78 50 L140 56" fill="none" stroke="#e86a28" stroke-width="4" stroke-linecap="round"/>
+          <circle cx="18" cy="68" r="6" fill="#201d18"/><circle cx="78" cy="50" r="6" fill="#e86a28"/><circle cx="140" cy="56" r="6" fill="#e86a28"/><circle cx="198" cy="26" r="6" fill="#fff" stroke="#201d18" stroke-width="2"/>
+          <text x="10" y="86" font-size="10" fill="#595040">S1 待命</text><text x="64" y="37" font-size="10" fill="#595040">S2 进水</text>
+          <text x="124" y="74" font-size="10" fill="#e86a28" font-weight="700">S3 稳压</text><text x="176" y="15" font-size="10" fill="#595040">S4 停机</text>
+        </svg>
+      </div>
+
+      <div class="b-card dark">
+        <div class="b-lbl"><span>TEST COVERAGE</span><span>PASS</span></div>
+        <div style="font-size:27px;font-weight:800" class="num" id="bCovTxt">94.2<small style="font-size:13px;opacity:0.7">%</small></div>
+        <div style="font-size:11px;opacity:0.7">覆盖 5/5 条联锁用例 · 12 次运行</div>
+        <div class="b-bar-track"><div class="b-bar-fill" id="bCovBar" style="width:94%"></div></div>
+      </div>
+
+      <div class="b-prompt-bar">
+        <span style="font-size:11.5px;font-weight:700;padding:4px 9px;background:#efe6d0;border-radius:8px">deepseek-chat</span>
+        <input id="bInput" placeholder="输入控制需求，点击右侧运行并翻转物理状态屏…" />
+        <button type="button" class="b-runbtn" id="bRunBtn">运行仿真 ↑</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== 方案 C · 悬浮灵动岛工作台 ==================== -->
+<section class="stage" id="stage-c">
+  <div class="c-main">
+    <div class="c-badge">● 水罐液位控制 · PLC 编程 · L0 只读就绪</div>
+    <h1>专注当下，其余交给灵动岛</h1>
+    <div class="c-composer">
+      <textarea id="cPrompt" placeholder="描述控制需求：Start 按下后 1 号皮带立即启动，2 秒后 2 号启动；按 Stop 立即全部停下…"></textarea>
+      <div class="c-comp-ft">
+        <div class="c-chip-row">
+          <span class="c-chip">＋ 导入 .st</span>
+          <span class="c-chip">deepseek-chat ▾</span>
+          <span class="c-chip">实训评分模式</span>
+        </div>
+        <button type="button" class="c-send" id="cRunBtn">运行 ↑</button>
+      </div>
+    </div>
+    <div class="c-cards">
+      <div class="c-mini"><div class="k">点表 / 步序</div><div class="v num">7 · 3</div><div class="s">5 条安全联锁已就绪</div></div>
+      <div class="c-mini"><div class="k">官方模型预设</div><div class="v num">22 家</div><div class="s">全员可直接填 API Key</div></div>
+      <div class="c-mini"><div class="k">外部工具插件</div><div class="v num">0 / 7</div><div class="s" style="color:#fbbf24">点击底部 Dock 下载挂载</div></div>
+    </div>
+  </div>
+
+  <div class="c-dock-wrap">
+    <div class="c-island">
+      <span style="opacity:0.6">PLC</span><b class="num">10ms</b><span style="opacity:0.75">S3 / S3</span>
+    </div>
+    <div class="c-island active" id="cIsland">
+      <div style="width:28px;height:28px;border-radius:8px;background:linear-gradient(135deg,#06b6d4,#6366f1);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:11px">GK</div>
+      <div>
+        <div style="font-weight:600;line-height:1.2" id="cIslandTitle">Agent 待命中</div>
+        <div style="font-size:10.5px;color:rgba(255,255,255,0.58)" id="cIslandSub">水罐液位控制 · 12 次历史</div>
+      </div>
+      <div class="c-wave" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+    </div>
+    <div class="c-island" style="gap:7px;padding:0 10px" id="cDockBtns">
+      <button type="button" class="c-ic-btn on" title="首页">⌂</button>
+      <button type="button" class="c-ic-btn" title="点表">≡</button>
+      <button type="button" class="c-ic-btn" title="外部工具">⇄</button>
+      <button type="button" class="c-ic-btn" title="模型 API">⚙</button>
+      <button type="button" class="c-ic-btn" title="安全审批">🛡<span class="c-dot"></span></button>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== 方案 D · 暖琥珀焦糖玻璃 Bento ==================== -->
+<section class="stage" id="stage-d">
+  <div class="d-shell">
+    <aside class="d-rail">
+      <div class="d-brand">
+        <span style="width:26px;height:26px;border-radius:8px;background:#fbf0df;color:#2b180e;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:800">GK</span>
+        <span>gongkong</span>
+      </div>
+      <div class="d-search">⌕ 搜索工程或工具…</div>
+      <div class="d-grp">MAIN</div>
+      <button type="button" class="d-nav on">⌂ 工作台首页</button>
+      <button type="button" class="d-nav">≡ 点表 <span>7</span></button>
+      <button type="button" class="d-nav">✓ 实训评分 <span>96</span></button>
+      <button type="button" class="d-nav">⚠ 故障 <span>0</span></button>
+      <div class="d-grp">WORKSPACE</div>
+      <button type="button" class="d-nav">⇄ 外部工具 <span>7</span></button>
+      <button type="button" class="d-nav">⚙ 模型 API <span>22</span></button>
+      <button type="button" class="d-nav">🛡 安全审批</button>
+      <div style="margin-top:auto;padding-top:12px;border-top:1px solid rgba(255,235,214,0.16);display:flex;align-items:center;gap:9px;padding-left:6px">
+        <span style="width:30px;height:30px;border-radius:50%;background:#10b981;color:#fff;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:12px">L</span>
+        <div><div style="font-size:12px;font-weight:700">local</div><div style="font-size:10px;opacity:0.65">观察者</div></div>
+      </div>
+    </aside>
+
+    <main class="d-center">
+      <div class="d-hero">
+        <div>
+          <h2>当前工程状态稳健<br/>水罐液位控制已通过校验</h2>
+          <p>已完成 ST 语法检查与 5 条安全联锁逐周期回放，支持一键导出验收报告。</p>
+          <div class="d-hero-kpis">
+            <div><b class="num">12</b><span>历史运行</span></div>
+            <div><b class="num">7</b><span>IO 点位</span></div>
+            <div><b class="num" id="dCovKpi">98%</b><span>联锁覆盖</span></div>
+          </div>
+          <button type="button" class="d-pill-btn solid" id="dRunBtn">运行 Agent ↑</button>
+          <button type="button" class="d-pill-btn ghost">实训评分</button>
+        </div>
+        <div style="display:flex;justify-content:center">
+          <svg viewBox="0 0 140 140" width="140" height="140">
+            <circle cx="70" cy="70" r="54" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="10"/>
+            <circle id="dRingArc" cx="70" cy="70" r="54" fill="none" stroke="#fbf0df" stroke-width="10" stroke-linecap="round" stroke-dasharray="231 340" transform="rotate(-90 70 70)"/>
+            <text id="dRingTxt" x="70" y="68" text-anchor="middle" fill="#fff" font-size="26" font-weight="800">68%</text>
+            <text x="70" y="88" text-anchor="middle" fill="rgba(255,255,255,0.8)" font-size="11">当前水位</text>
+          </svg>
+        </div>
+      </div>
+
+      <div class="d-kpis">
+        <div class="d-glass"><div style="font-size:11px;opacity:0.65">IO 点位</div><div class="d-kpi-v num">7</div><div class="d-kpi-k">DI 3 / DO 2 / AI 2</div></div>
+        <div class="d-glass"><div style="font-size:11px;opacity:0.65">模型预设</div><div class="d-kpi-v num">22</div><div class="d-kpi-k">全员可填 API Key</div></div>
+        <div class="d-glass alert"><div style="font-size:11px;opacity:0.8">待安装工具</div><div class="d-kpi-v num">7</div><div class="d-kpi-k">点击下载自动挂载</div></div>
+        <div class="d-glass"><div style="font-size:11px;opacity:0.65">仿真稳定率</div><div class="d-kpi-v num">99.96%</div><div class="d-kpi-k">0 阻塞 · 0 越权</div></div>
+      </div>
+
+      <div class="d-list-card">
+        <div class="d-task"><span><b>Keil MDK5 (UV4)</b> · STM32 编译构建</span><span style="color:#a84623;font-weight:700">去下载 ↗</span></div>
+        <div class="d-task"><span><b>串口监视器 (pyserial)</b> · UART 日志采集</span><span style="color:#a84623;font-weight:700">pip 安装</span></div>
+        <div class="d-task"><span><b>OpenOCD / STM32CubeProgrammer</b> · 真机烧录（L2 审批）</span><span style="color:#a84623;font-weight:700">去下载 ↗</span></div>
+      </div>
+    </main>
+
+    <aside class="d-side">
+      <div style="display:flex;justify-content:space-between;align-items:baseline">
+        <b style="font-size:18px" class="num">26</b><span style="font-size:11.5px;color:#6b4b36">2026 年 12 月</span>
+      </div>
+      <div class="d-cal-row"><span>22</span><span>23</span><span>24</span><span>25</span><span class="on">26</span><span>27</span><span>28</span></div>
+      <div class="d-ev"><b>10:00</b> · 水罐液位联锁复检<br/><span style="opacity:0.7">5 条规则全部通过</span></div>
+      <div class="d-ev" style="border-left-color:#10b981"><b>14:30</b> · 前端 5 方案定夺<br/><span style="opacity:0.7">观看演示视频后拍板</span></div>
+      <div style="margin-top:auto;font-size:11px;color:#6e4f3b;line-height:1.6"><b>安全提示</b><br/>L2 真机变更强制绑定 SHA-256 快照与现场物理安全确认。</div>
+    </aside>
+  </div>
+</section>
+
+<!-- ==================== 方案 E · 香槟金液态分析台 ==================== -->
+<section class="stage" id="stage-e">
+  <div class="e-frame">
+    <aside class="e-rail" id="eRail">
+      <button type="button" class="e-dotbtn on">总览</button>
+      <button type="button" class="e-dotbtn">点表</button>
+      <button type="button" class="e-dotbtn">步序</button>
+      <button type="button" class="e-dotbtn">工具</button>
+      <button type="button" class="e-dotbtn">API</button>
+      <button type="button" class="e-dotbtn">安全</button>
+    </aside>
+    <div>
+      <div class="e-hd">
+        <h1>工程质量与校验概览</h1>
+        <button type="button" class="e-cta" id="eRunBtn">＋ 运行 Agent 校验</button>
+      </div>
+      <div class="e-top">
+        <div class="e-panel">
+          <div class="e-bars-wrap">
+            <div>
+              <div style="font-size:11.5px;color:#5a4d3b">累计通过用例（12 次运行）</div>
+              <div class="e-stat-big num" id="eBigVal">747 / 747</div>
+              <div style="font-size:11.5px;color:#146c43;font-weight:600">▲ 100% 静态门禁与回归全绿</div>
+            </div>
+            <div class="e-bars" id="eBars">
+              <div class="e-bar" style="height:44px"></div><div class="e-bar" style="height:68px"></div>
+              <div class="e-bar" style="height:56px"></div><div class="e-bar" style="height:92px"></div>
+              <div class="e-bar" style="height:78px"></div><div class="e-bar peak" style="height:112px"></div>
+            </div>
+          </div>
+        </div>
+        <div class="e-panel">
+          <div style="font-size:12.5px;font-weight:700;margin-bottom:8px">安全与快捷开关</div>
+          <div class="e-toggle-row"><span>L0 只读默认隔离</span><button type="button" class="e-sw" aria-label="切换 L0 隔离"></button></div>
+          <div class="e-toggle-row"><span>普通用户配置模型 API</span><button type="button" class="e-sw" aria-label="切换普通用户模型 API"></button></div>
+          <div class="e-toggle-row"><span>真机烧录审批锁（G2）</span><button type="button" class="e-sw off" aria-label="切换 G2 急停"></button></div>
+        </div>
+      </div>
+
+      <div class="e-rings">
+        <div class="e-rcard">
+          <svg viewBox="0 0 80 80" width="74" height="74"><circle cx="40" cy="40" r="32" fill="none" stroke="rgba(31,27,21,0.12)" stroke-width="6"/><circle class="e-arc" cx="40" cy="40" r="32" fill="none" stroke="#d95a26" stroke-width="6" stroke-linecap="round" stroke-dasharray="197 201" transform="rotate(-90 40 40)"/><text x="40" y="45" text-anchor="middle" font-size="14" font-weight="800" fill="#1f1b15">98%</text></svg>
+          <b>ST 语法</b><span>0 错误</span>
+        </div>
+        <div class="e-rcard">
+          <svg viewBox="0 0 80 80" width="74" height="74"><circle cx="40" cy="40" r="32" fill="none" stroke="rgba(31,27,21,0.12)" stroke-width="6"/><circle class="e-arc" cx="40" cy="40" r="32" fill="none" stroke="#d95a26" stroke-width="6" stroke-linecap="round" stroke-dasharray="173 201" transform="rotate(-90 40 40)"/><text x="40" y="45" text-anchor="middle" font-size="14" font-weight="800" fill="#1f1b15">86%</text></svg>
+          <b>联锁覆盖</b><span>5 / 5 条</span>
+        </div>
+        <div class="e-rcard">
+          <svg viewBox="0 0 80 80" width="74" height="74"><circle cx="40" cy="40" r="32" fill="none" stroke="rgba(31,27,21,0.12)" stroke-width="6"/><circle class="e-arc" id="eWaterArc" cx="40" cy="40" r="32" fill="none" stroke="#d95a26" stroke-width="6" stroke-linecap="round" stroke-dasharray="137 201" transform="rotate(-90 40 40)"/><text id="eWaterTxt" x="40" y="45" text-anchor="middle" font-size="14" font-weight="800" fill="#1f1b15">68%</text></svg>
+          <b>当前水位</b><span>安全区间</span>
+        </div>
+        <div class="e-rcard">
+          <svg viewBox="0 0 80 80" width="74" height="74"><circle cx="40" cy="40" r="32" fill="none" stroke="rgba(31,27,21,0.12)" stroke-width="6"/><circle class="e-arc" cx="40" cy="40" r="32" fill="none" stroke="#d95a26" stroke-width="6" stroke-linecap="round" stroke-dasharray="56 201" transform="rotate(-90 40 40)"/><text x="40" y="45" text-anchor="middle" font-size="14" font-weight="800" fill="#1f1b15">28%</text></svg>
+          <b>外部插件</b><span>待下载挂载</span>
+        </div>
+        <div class="e-rcard">
+          <svg viewBox="0 0 80 80" width="74" height="74"><circle cx="40" cy="40" r="32" fill="none" stroke="rgba(31,27,21,0.12)" stroke-width="6"/><circle class="e-arc" cx="40" cy="40" r="32" fill="none" stroke="#d95a26" stroke-width="6" stroke-linecap="round" stroke-dasharray="201 201" transform="rotate(-90 40 40)"/><text x="40" y="45" text-anchor="middle" font-size="14" font-weight="800" fill="#1f1b15">100%</text></svg>
+          <b>API 预设</b><span>22 家官方</span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="e-bottom-dock">
+    <span>工作台</span><span>点表</span><span>步序</span><span>外部工具</span><span>模型 API</span><span class="e-plus">＋</span>
+  </div>
+</section>
+
+<script>
+  if (location.search.includes('clean=1')) document.body.classList.add('clean-mode');
+  const btns = document.querySelectorAll('.proto-bar button[data-s]');
+  function toast(msg) {
+    const t = document.getElementById('protoToast');
+    t.textContent = msg; t.classList.add('show');
+    clearTimeout(window.__tTimer);
+    window.__tTimer = setTimeout(() => t.classList.remove('show'), 2200);
+  }
+  function show(id) {
+    if (!document.getElementById('stage-' + id)) id = 'a';
+    clearTimeout(window.__tTimer);
+    document.getElementById('protoToast').classList.remove('show');
+    btns.forEach(b => b.classList.toggle('on', b.dataset.s === id));
+    document.querySelectorAll('.stage').forEach(s => s.classList.toggle('active', s.id === 'stage-' + id));
+    if (location.hash !== '#' + id) history.replaceState(null, '', '#' + id);
+  }
+  btns.forEach(b => { b.onclick = () => show(b.dataset.s); });
+  show((location.hash || '#a').slice(1).toLowerCase());
+
+  // 方案 A 交互
+  document.getElementById('aRunBtn').onclick = () => {
+    const fill = document.getElementById('aScoreFill'), txt = document.getElementById('aScoreTxt'), chip = document.getElementById('aStatusChip');
+    chip.textContent = '校验通过 · 5/5 联锁';
+    fill.style.width = '96%'; txt.textContent = '96 / 100';
+    document.querySelectorAll('#aSteps li').forEach((li, i) => li.classList.toggle('active-step', i === 3));
+    toast('纸白工程台：ST 校验与实训评分完成（96 分）');
+  };
+  document.querySelectorAll('.a-links button').forEach(b => {
+    b.onclick = () => {
+      document.querySelectorAll('.a-links button').forEach(x => x.classList.remove('on'));
+      b.classList.add('on');
+      toast('已切换查看：' + b.textContent);
+    };
+  });
+
+  // 方案 B 交互
+  function flipTo(word, pct, deg, cov) {
+    const flaps = document.querySelectorAll('#bFlaps .b-flap');
+    flaps.forEach((f, i) => {
+      f.classList.add('flip');
+      setTimeout(() => { f.textContent = word[i] || ' '; f.classList.remove('flip'); }, 150 + i * 50);
+    });
+    document.getElementById('bNeedle').style.transform = `rotate(${deg}deg)`;
+    document.getElementById('bLevelTxt').textContent = pct + '%';
+    document.getElementById('bCovTxt').innerHTML = `${cov}<small style="font-size:13px;opacity:0.7">%</small>`;
+    document.getElementById('bCovBar').style.width = cov + '%';
+  }
+  document.getElementById('bRunBtn').onclick = () => {
+    flipTo('OK005', 82, 58, 98);
+    document.getElementById('bStepTag').textContent = 'S05';
+    document.getElementById('bScoreVal').textContent = '98';
+    toast('触感仪表盘：仿真完成，翻牌切换 OK005');
+  };
+  document.querySelectorAll('#bNav button').forEach(b => {
+    b.onclick = () => {
+      document.querySelectorAll('#bNav button').forEach(x => x.classList.remove('on'));
+      b.classList.add('on');
+    };
+  });
+
+  // 方案 C 交互
+  document.getElementById('cRunBtn').onclick = () => {
+    const isl = document.getElementById('cIsland');
+    isl.classList.add('running');
+    document.getElementById('cIslandTitle').textContent = 'Agent 校验中…';
+    document.getElementById('cIslandSub').textContent = '正在执行 5 条安全联锁仿真';
+    toast('悬浮灵动岛：已激活实时波形运行态');
+    setTimeout(() => {
+      isl.classList.remove('running');
+      document.getElementById('cIslandTitle').textContent = '校验通过 · 96 分';
+      document.getElementById('cIslandSub').textContent = '0 错误 · 可导出 PDF 报告';
+    }, 1800);
+  };
+  document.querySelectorAll('#cDockBtns button').forEach(b => {
+    b.onclick = () => {
+      document.querySelectorAll('#cDockBtns button').forEach(x => x.classList.remove('on'));
+      b.classList.add('on');
+      toast('灵动岛 Dock：打开「' + b.title + '」');
+    };
+  });
+
+  // 方案 D 交互
+  document.getElementById('dRunBtn').onclick = () => {
+    document.getElementById('dRingArc').setAttribute('stroke-dasharray', '286 340');
+    document.getElementById('dRingTxt').textContent = '84%';
+    document.getElementById('dCovKpi').textContent = '100%';
+    toast('暖琥珀玻璃：已更新水位环与联锁覆盖率');
+  };
+  document.querySelectorAll('.d-nav').forEach(b => {
+    b.onclick = () => {
+      document.querySelectorAll('.d-nav').forEach(x => x.classList.remove('on'));
+      b.classList.add('on');
+    };
+  });
+
+  // 方案 E 交互
+  document.querySelectorAll('.e-sw').forEach(sw => {
+    sw.onclick = () => { sw.classList.toggle('off'); toast('香槟金分析台：已切换安全策略开关'); };
+  });
+  document.getElementById('eRunBtn').onclick = () => {
+    const heights = [62, 86, 70, 102, 88, 118];
+    document.querySelectorAll('#eBars .e-bar').forEach((bar, i) => bar.style.height = heights[i] + 'px');
+    document.getElementById('eWaterArc').setAttribute('stroke-dasharray', '165 201');
+    document.getElementById('eWaterTxt').textContent = '82%';
+    toast('香槟金分析台：已刷新柱状图与水位环');
+  };
+  document.querySelectorAll('#eRail .e-dotbtn').forEach(b => {
+    b.onclick = () => {
+      document.querySelectorAll('#eRail .e-dotbtn').forEach(x => x.classList.remove('on'));
+      b.classList.add('on');
+    };
+  });
+</script>
+</body>
+</html>

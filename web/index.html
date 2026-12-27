@@ -1,0 +1,1066 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="csrf-token" content="__CSRF_TOKEN__" />
+<title>工业智能体工作台</title>
+<link rel="icon" type="image/x-icon" href="/favicon.ico" />
+<link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+
+<!-- 全局 G2 Kill Switch 急停锁定横幅 -->
+<div id="killBanner" class="kill-banner" role="alert">
+  <span>⚠ 真机一键急停已触发：全局 L2 硬件操作已冻结，在途进程已中断，须管理员重启服务恢复</span>
+</div>
+
+<!-- 全屏双栏认证界面（取代旧居中小弹窗；仅在 AUTH.required && 未登录时展示） -->
+<div id="authScreen" class="auth-screen" aria-label="登录工业智能体工作台">
+  <div class="auth-left">
+    <div class="auth-brand">
+      <img src="/favicon.ico" alt="工控智能体" style="width:28px;height:28px;border-radius:6px;display:block" />
+      <span>工业智能体工作台</span>
+    </div>
+    <h1>受控、可审计的工业与嵌入式协同工程台</h1>
+    <p class="auth-lead">面向 PLC 逻辑验证与嵌入式板级协同的极简工程台。默认只读隔离，每次真机变更均需 SHA-256 快照绑定与管理员单次审批。</p>
+    <div class="trust-list">
+      <div class="trust-card">
+        <b>L0 / L1 / L2 三级风险隔离</b>
+        <span>查看、离线解析与真机烧录严格分层；未知角色 fail-closed 降级为观察者。</span>
+      </div>
+      <div class="trust-card">
+        <b>SHA-256 固件绑定 &amp; 物理安全态确认</b>
+        <span>烧录审批单绑定镜像指纹与视图哈希，单次消费后自动回写审计台账。</span>
+      </div>
+      <div class="trust-card">
+        <b>G2 全局 Kill Switch 与多租户隔离</b>
+        <span>支持跨租户作废待审批单并中断在途调试进程，所有关键操作留痕可查。</span>
+      </div>
+    </div>
+  </div>
+  <div class="auth-right">
+    <div class="auth-card" role="dialog" aria-modal="true" aria-label="账号登录">
+      <h2>登录工作台</h2>
+      <div class="auth-sub">请输入管理员分配的账号与口令继续访问</div>
+      <div id="authNotice" class="auth-notice warn" style="display:none"></div>
+      <div class="afield">
+        <label for="lgUser">用户名</label>
+        <input id="lgUser" autocomplete="username" placeholder="例如 alice" />
+      </div>
+      <div class="afield">
+        <label for="lgPass">口令</label>
+        <div class="pw-wrap">
+          <input id="lgPass" type="password" autocomplete="current-password" placeholder="请输入口令" />
+          <button type="button" id="lgPassEye" class="pw-eye" aria-label="显示或隐藏口令" title="显示或隐藏口令">👁</button>
+        </div>
+      </div>
+      <details class="tenant-fold">
+        <summary>多租户选项（默认 default）</summary>
+        <div class="afield" style="margin-bottom:0">
+          <label for="lgTenant">租户 ID</label>
+          <input id="lgTenant" placeholder="default" value="default" />
+        </div>
+      </details>
+      <div id="lgStatus" class="auth-status"></div>
+      <button type="button" id="lgGo" class="auth-submit">登录</button>
+      <div class="auth-foot">默认安全基线：无公共注册入口，账号由租户管理员统一开通</div>
+    </div>
+  </div>
+</div>
+
+<!-- 极简 50px 顶栏（仅保留 4 组核心元素） -->
+<header class="top">
+  <div class="top-left">
+    <button type="button" class="icon-btn" id="btnSidebarCollapse" title="折叠/展开侧栏" aria-label="折叠或展开侧栏">
+      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M6 2.5v11"/></svg>
+    </button>
+    <div class="crumb-pill" title="当前项目与目标平台">
+      <select id="projSel" title="项目" aria-label="选择项目"></select>
+      <span class="crumb-sep">/</span>
+      <select id="targetSel" title="目标平台/官方软件（自动路由对应 MCP）" aria-label="选择目标平台"></select>
+    </div>
+  </div>
+  <div class="top-right">
+    <select id="modelSel" title="模型（认证清单内）" aria-label="选择模型"></select>
+    <button type="button" class="sec-pill ok" id="secStatusPill" title="点击打开安全审批与 Kill Switch 控制台">
+      <span class="sdot"></span><span>L0 只读就绪</span>
+    </button>
+    <button type="button" class="stop" id="btnAgent" style="display:none">⏹ 停止 Agent</button>
+  </div>
+</header>
+
+<div id="llmMask" class="modal-mask" style="display:none">
+  <div class="modal" role="dialog" aria-modal="true" aria-label="模型接口">
+    <div class="modal-hd"><h3>模型接口</h3><button type="button" class="modal-x" data-close="llmMask" title="关闭 (Esc)" aria-label="关闭">×</button></div>
+    <div class="modal-body">
+      <div class="frow"><label for="llmPreset">预设</label><select id="llmPreset"></select></div>
+      <div class="frow"><label for="llmName">名称</label><input id="llmName" placeholder="DeepSeek 官方"></div>
+      <div class="frow"><label for="llmUrl">Base URL</label><input id="llmUrl" placeholder="https://api.deepseek.com"></div>
+      <div class="frow"><label for="llmModel">模型</label><input id="llmModel" placeholder="deepseek-chat"></div>
+      <div class="frow"><label for="llmKey">API Key</label><input id="llmKey" type="password" placeholder="留空 = 沿用已保存的"></div>
+      <div class="frow"><label for="llmTemp">温度 / max_tokens</label><input id="llmTemp" style="width:70px"> <input id="llmMax" style="width:110px" aria-label="max_tokens"></div>
+      <div class="frow" id="llmStatus">—</div>
+    </div>
+    <div class="btns modal-ft"><button id="llmTest">测试</button><button id="llmSave" class="primary">保存</button><button id="llmReset" class="ghost" data-min-role="admin" data-deny-mode="hide">恢复默认</button><button id="llmClose" class="ghost">关闭</button></div>
+  </div>
+</div>
+
+<div id="mcpMask" class="modal-mask" style="display:none">
+  <div class="modal mcp-modal" role="dialog" aria-modal="true" aria-label="外部工具链 / COMSOL / MCP 接口">
+    <div class="modal-hd"><h3>外部工具链 / COMSOL / MCP 接口</h3><button type="button" class="modal-x" data-close="mcpMask" title="关闭 (Esc)" aria-label="关闭">×</button></div>
+    <div class="modal-body">
+      <div class="mcp-sec">
+        <div class="mcp-hd"><b>1. 桌面 STM32 工具链与授权目录</b><span class="mcp-hint">安全隔离：仅授权目录内的工程允许读写与编译</span></div>
+        <div id="mcpTcBadges" class="tc-badges"></div>
+        <div class="frow"><label style="width:auto;display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="mcpBridgeEn"> 启用 Keil5 / STM32Cube 桌面 CLI 桥</label>
+          <label style="width:auto;display:flex;align-items:center;gap:6px;cursor:pointer;margin-left:14px"><input type="checkbox" id="mcpAllowFlash"> 允许真机烧录 Flash</label></div>
+        <div class="frow"><label>授权目录</label><textarea id="mcpRoots" rows="2" placeholder="每行一个外部 STM32 工程绝对路径，如 E:\STM32\MotorCtrl"></textarea></div>
+        <div class="frow"><label>Keil5 UV4</label><input id="mcpUv4" placeholder="自动探测或填 C:\Keil_v5\UV4\UV4.exe"></div>
+        <div class="frow"><label>CubeProg</label><input id="mcpCubeprog" placeholder="自动探测或填 STM32_Programmer_CLI.exe"></div>
+        <div class="frow"><label>CubeMX / IDE</label><input id="mcpCubemx" placeholder="STM32CubeMX.exe" style="flex:1"> <input id="mcpCubeide" placeholder="stm32cubeidec.exe" style="flex:1"></div>
+      </div>
+      <div class="mcp-sec">
+        <div class="mcp-hd"><b>2. COMSOL Multiphysics 本机接口（stdio 零端口）</b><span class="mcp-hint">通过 stdio 子进程挂载，无需新开 TCP 端口</span></div>
+        <div id="mcpComsolBadges" class="tc-badges"></div>
+        <div class="frow"><label>COMSOL 路径</label><input id="mcpComsolBin" placeholder="自动探测或填 C:\Program Files\COMSOL\COMSOL62\Multiphysics\bin\win64\comsol.exe"></div>
+        <div class="frow"><label>COMSOL 目录</label><textarea id="mcpComsolRoots" rows="2" placeholder="每行一个授权 .mph 模型目录，如 E:\Simulations\COMSOL（留空则限定当前工作区）"></textarea></div>
+      </div>
+      <div class="mcp-sec">
+        <div class="mcp-hd"><b>3. 开源 MCP 挂载（config/mcp.json）</b></div>
+        <div class="frow"><label>开源预设</label><select id="mcpPreset"></select><button class="ghost" id="mcpAddPreset">＋ 添加预设</button><button class="ghost" id="mcpAddCustom">＋ 自定义</button></div>
+        <div id="mcpSrvList" class="mcp-srv-list"></div>
+      </div>
+      <div class="mcp-sec">
+        <div class="mcp-hd"><b>4. 已装载 Skills</b><span class="mcp-hint">真机烧录审批与急停已迁移至左侧「安全审批与急停」独立控制台</span></div>
+        <div id="mcpSkillsList" class="mcp-skills"></div>
+      </div>
+      <div class="frow" id="mcpStatus">—</div>
+    </div>
+    <div class="btns modal-ft"><button id="mcpSave" class="primary">保存配置</button><button id="mcpClose" class="ghost">关闭</button></div>
+  </div>
+</div>
+
+<!-- 新建成员弹窗（仅 Admin） -->
+<div id="newUserMask" class="modal-mask" style="display:none">
+  <div class="modal" role="dialog" aria-modal="true" aria-label="新建成员" style="width:min(480px,92vw)">
+    <div class="modal-hd"><h3>新建成员</h3><button type="button" class="modal-x" data-close="newUserMask" title="关闭 (Esc)" aria-label="关闭">×</button></div>
+    <div class="modal-body">
+      <div class="frow"><label for="nuTenant">租户</label><input id="nuTenant" value="default" placeholder="default" readonly title="固定为当前管理员所属租户"></div>
+      <div class="frow"><label for="nuUser">用户名</label><input id="nuUser" placeholder="例如 bob_eng" autocomplete="off"></div>
+      <div class="frow">
+        <label for="nuPass">初始口令</label>
+        <input id="nuPass" type="text" class="mono" placeholder="8–64 位，含字母与数字" autocomplete="off" style="flex:1">
+        <button type="button" class="ghost sm" id="nuGenPwd">随机生成</button>
+        <button type="button" class="ghost sm" id="nuCopyPwd">复制</button>
+      </div>
+      <div style="font-size:11.5px;color:var(--text-muted);margin:-4px 0 8px 92px">新成员首次登录时将强制要求修改此初始口令</div>
+      <div class="frow" style="align-items:flex-start">
+        <label>角色权限</label>
+        <div class="role-card-group" style="flex:1">
+          <label class="role-card">
+            <input type="radio" name="nuRole" value="user" checked>
+            <div><b>观察者（user）</b><span>只读查看项目、运行仿真与历史记录。</span></div>
+          </label>
+          <label class="role-card">
+            <input type="radio" name="nuRole" value="engineer">
+            <div><b>工程师（engineer）</b><span>导入工程、导出 PDF、调用 L0/L1 工具与提交 L2 审批。</span></div>
+          </label>
+          <label class="role-card">
+            <input type="radio" name="nuRole" value="admin">
+            <div><b>管理员（admin）</b><span>审批真机烧录、触发 Kill Switch、配置模型与管理团队。</span></div>
+          </label>
+        </div>
+      </div>
+      <div id="nuStatus" class="frow-status"></div>
+    </div>
+    <div class="btns modal-ft">
+      <button type="button" id="nuSave" class="primary">创建成员</button>
+      <button type="button" class="ghost" data-close="newUserMask">取消</button>
+    </div>
+  </div>
+</div>
+
+<!-- Kill Switch 二次确认弹窗（仅 Admin） -->
+<div id="killConfirmMask" class="modal-mask" style="display:none">
+  <div class="modal" role="dialog" aria-modal="true" aria-label="触发真机一键急停" style="width:min(460px,92vw)">
+    <div class="modal-hd"><h3 style="color:#ef4444">⚠ 确认触发 G2 真机一键急停</h3><button type="button" class="modal-x" data-close="killConfirmMask" title="关闭 (Esc)" aria-label="关闭">×</button></div>
+    <div class="modal-body">
+      <p style="margin:0 0 10px;font-size:12.5px;color:var(--text-secondary);line-height:1.6">
+        触发后将立即执行不可逆全局锁定：<br>
+        1. 拒绝所有新的 L2 硬件变更请求（跨全部租户）；<br>
+        2. 作废全部待审批单（跨全部租户）；<br>
+        3. 强制终止在途的 OpenOCD / CubeProg 调试进程。<br>
+        <b>恢复方式：须管理员重启后端服务。</b>
+      </p>
+      <div class="frow"><label for="ksReason">急停原因</label><input id="ksReason" placeholder="例如：现场异常振动 / 误接目标板"></div>
+    </div>
+    <div class="btns modal-ft">
+      <button type="button" id="ksConfirmGo" class="ghost danger">确认触发急停锁定</button>
+      <button type="button" class="ghost" data-close="killConfirmMask">取消</button>
+    </div>
+  </div>
+</div>
+
+<!-- 个人资料与安全抽屉（右滑） -->
+<aside id="profileDrawer" class="drawer" role="dialog" aria-modal="true" aria-label="个人资料与安全设置">
+  <div class="drawer-hd">
+    <h3>个人资料与安全设置</h3>
+    <button type="button" class="modal-x" id="pfClose" title="关闭 (Esc)" aria-label="关闭">×</button>
+  </div>
+  <div class="drawer-body">
+    <div class="pf-card">
+      <h4>身份概览</h4>
+      <div class="pf-id-row">
+        <div class="acct-avatar" id="pfAvatar">U</div>
+        <div style="min-width:0;flex:1">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <b id="pfName" style="font-size:15px">—</b>
+            <span id="pfRoleBadge" class="role-badge role-user">观察者</span>
+          </div>
+          <div id="pfRoleDesc" style="font-size:11.5px;color:var(--text-muted);margin-top:4px"></div>
+        </div>
+      </div>
+      <div class="pf-kv"><span>租户</span><b id="pfTenant" class="mono">default</b></div>
+      <div class="pf-kv">
+        <span>用户 ID</span>
+        <span style="display:inline-flex;align-items:center;gap:6px">
+          <b id="pfUid" class="mono" style="font-size:11px">—</b>
+          <button type="button" class="ghost sm" id="pfCopyUid">复制</button>
+        </span>
+      </div>
+    </div>
+
+    <div class="pf-card" id="pfBillingCard" style="display:none">
+      <h4>额度与余额</h4>
+      <div class="pf-kv"><span>平台内部额度</span><b id="pfCredits" class="mono">—</b></div>
+      <div class="pf-kv"><span>单次运行上限</span><b id="pfRunCap" class="mono">—</b></div>
+      <div class="pf-kv" id="pfVendorRow" style="display:none;align-items:center">
+        <span>厂商余额</span>
+        <span style="display:inline-flex;align-items:center;gap:6px">
+          <b id="pfVendorBal" class="mono">—</b>
+          <button type="button" class="ghost sm" id="pfVendorRefresh">刷新</button>
+        </span>
+      </div>
+    </div>
+
+    <div class="pf-card" id="pfPwdCard" style="display:none">
+      <h4>修改口令</h4>
+      <div id="pfMustChangeBanner" class="pf-must-banner" style="display:none">首次登录或口令被重置：请先更新为新的个人口令后继续使用工作台。</div>
+      <div class="afield"><label for="pfOldPwd">当前口令</label><input id="pfOldPwd" type="password" autocomplete="current-password"></div>
+      <div class="afield"><label for="pfNewPwd">新口令（8–64 位，须含字母与数字）</label><input id="pfNewPwd" type="password" autocomplete="new-password"></div>
+      <div class="afield"><label for="pfCfmPwd">确认新口令</label><input id="pfCfmPwd" type="password" autocomplete="new-password"></div>
+      <div style="display:flex;align-items:center;gap:10px">
+        <button type="button" id="pfPwdSave" class="primary">更新口令</button>
+        <span style="font-size:11px;color:var(--text-muted)">修改后其他设备会话自动失效</span>
+      </div>
+      <div id="pfPwdStatus" class="frow-status"></div>
+    </div>
+
+    <div class="pf-card">
+      <h4>当前角色权限矩阵</h4>
+      <div id="pfPermMatrix"></div>
+    </div>
+  </div>
+</aside>
+
+<div class="shell">
+  <aside class="rail">
+    <!-- 方向工作区切换器 -->
+    <div class="ws-switcher" title="切换工程方向">
+      <span class="ws-logo" id="dirLogo">PLC</span>
+      <select id="dirSel" title="方向" aria-label="选择方向"></select>
+    </div>
+
+    <div class="rail-scroll">
+      <div class="railgrp">项目</div>
+      <button type="button" class="railimp" id="btnImport" data-mini="导入" data-min-role="engineer" data-deny-mode="lock" title="导入 .st / .ioc 或拖入窗口">
+        <span>＋ 导入工程或拖入窗口</span>
+      </button>
+      <input type="file" id="fileIn" accept=".st,.txt,.iec" hidden>
+      <span id="railImport" hidden></span>
+      <div id="projList"></div>
+      <details class="rail-fold" id="demoFold">
+        <summary class="railgrp" style="cursor:pointer;list-style:none">演示栏 <span class="nv" id="nvDemo">0</span></summary>
+        <div id="demoList"></div>
+      </details>
+
+      <div class="railgrp">工作区</div>
+      <button type="button" class="navi on" data-v="summary" data-mini="首页" title="首页">
+        <svg viewBox="0 0 16 16"><path d="M2 7.5 8 2.5l6 5V14H2z"/></svg>
+        <span>首页</span>
+      </button>
+      <button type="button" class="navi" data-v="points" data-mini="点表" title="点表">
+        <svg viewBox="0 0 16 16"><path d="M2 4h12M2 8h12M2 12h12"/></svg>
+        <span>点表</span><span class="nv" id="nvPoints">0</span>
+      </button>
+      <button type="button" class="navi" data-v="flow" data-mini="步序" title="步序">
+        <svg viewBox="0 0 16 16"><circle cx="3" cy="8" r="2"/><circle cx="13" cy="8" r="2"/><path d="M5 8h6"/></svg>
+        <span>步序</span><span class="nv" id="nvFlow">—</span>
+      </button>
+      <button type="button" class="navi" data-v="fault" data-mini="故障" title="故障">
+        <svg viewBox="0 0 16 16"><path d="M8 2 15 14H1z"/><path d="M8 6v4M8 11.6v.4"/></svg>
+        <span>故障</span><span class="nv" id="nvFault">0</span>
+      </button>
+      <button type="button" class="navi" data-v="code" data-mini="代码" title="代码">
+        <svg viewBox="0 0 16 16"><path d="M5.5 3 2 8l3.5 5M10.5 3 14 8l-3.5 5"/></svg>
+        <span>代码</span><span class="nv" id="nvCode">工程版</span>
+      </button>
+      <button type="button" class="navi" data-v="agent" data-mini="Agent" title="Agent">
+        <svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="8" rx="2"/><path d="M8 3V1M5 11v2M11 11v2M6 7h.01M10 7h.01"/></svg>
+        <span>Agent</span><span class="nv" id="nvAgent">未运行</span>
+      </button>
+      <button type="button" class="navi" data-v="dev" data-mini="设备" title="设备">
+        <svg viewBox="0 0 16 16"><rect x="2" y="3.5" width="12" height="9" rx="1.5"/><path d="M5.5 3.5v9M10.5 3.5v9"/></svg>
+        <span>设备</span><span class="nv" id="nvDev">扩展位</span>
+      </button>
+      <button type="button" class="navi" data-v="adapters" data-mini="适配器" title="嵌入式外部软件与 EPLAN 2.9 互联">
+        <svg viewBox="0 0 16 16"><path d="M3 5h10M3 11h10"/><circle cx="6" cy="5" r="1.5"/><circle cx="10" cy="11" r="1.5"/></svg>
+        <span>外部适配器</span>
+      </button>
+      <button type="button" class="navi" data-v="training" data-mini="实训" title="ST 逻辑实训考核、自动评分与版本分层">
+        <svg viewBox="0 0 16 16"><path d="M2 5.5 8 2.5l6 3-6 3z"/><path d="M4 7v4c0 1.2 1.8 2 4 2s4-.8 4-2V7"/></svg>
+        <span>实训评分</span>
+      </button>
+      <button type="button" class="navi" data-v="catalog" data-mini="器件" title="通用 IEC 与嵌入式标准器件/端子速查库">
+        <svg viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/></svg>
+        <span>器件速查</span>
+      </button>
+
+      <div class="railgrp">分析与记录</div>
+      <button type="button" class="navi" data-v="signal" data-mini="趋势" title="趋势">
+        <svg viewBox="0 0 16 16"><path d="M2 13 6 8l3 2 5-7"/><path d="M2 2v12h12"/></svg>
+        <span>趋势</span><span class="nv" id="nvSignal">演示</span>
+      </button>
+      <button type="button" class="navi" data-v="rsi" id="navRsi" data-mini="调参" data-min-role="admin" data-deny-mode="hide" title="模型只改判定阈值与结论句；保留条件看盲测分">
+        <svg viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-1.5-3.5"/><path d="M13 2v3h-3"/></svg>
+        <span>调参</span><span class="nv" id="nvRsi">未运行</span>
+      </button>
+      <button type="button" class="navi" data-v="log" data-mini="记录" title="记录">
+        <svg viewBox="0 0 16 16"><path d="M3 4h10M3 8h10M3 12h6"/></svg>
+        <span>记录</span>
+      </button>
+
+      <div class="railgrp">安全与系统</div>
+      <button type="button" class="navi" data-v="security" data-mini="安全" data-min-role="engineer" data-deny-mode="hide" title="烧录审批队列与 G2 真机急停控制台">
+        <svg viewBox="0 0 16 16"><path d="M8 1.8 13.5 4v4c0 3.2-2.3 5.4-5.5 6.3C4.8 13.4 2.5 11.2 2.5 8V4z"/></svg>
+        <span>安全审批与急停</span><span class="nav-badge" id="nvSecPending" style="display:none">0</span>
+      </button>
+      <button type="button" class="navi" data-v="team" data-mini="团队" data-min-role="admin" data-deny-mode="hide" title="团队成员与三级 RBAC 权限管理">
+        <svg viewBox="0 0 16 16"><circle cx="6" cy="5.5" r="2.2"/><path d="M2 13c0-2.2 1.8-3.8 4-3.8s4 1.6 4 3.8"/><circle cx="11.5" cy="6" r="1.6"/><path d="M11 9.5c1.7.2 3 1.5 3 3.5"/></svg>
+        <span>团队与权限</span>
+      </button>
+      <button type="button" class="rail-tool" id="btnMcp" data-mini="MCP" data-min-role="admin" data-deny-mode="hide" title="配置外部 STM32 / COMSOL 工具链与开源 MCP 服务">
+        <svg viewBox="0 0 16 16"><rect x="3" y="3" width="10" height="10" rx="2"/><path d="M6 1v2M10 1v2M6 13v2M10 13v2M1 6h2M1 10h2M13 6h2M13 10h2"/></svg>
+        <span>外部工具 / MCP</span>
+      </button>
+      <button type="button" class="rail-tool" id="btnLlm" data-mini="模型" title="模型 API 接口配置">
+        <svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.5"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M12.6 3.4l-1.4 1.4M4.8 11.2l-1.4 1.4"/></svg>
+        <span>模型配置</span>
+      </button>
+      <button type="button" class="rail-tool" id="btnSelf" data-mini="自检" title="离线自检">
+        <svg viewBox="0 0 16 16"><path d="M2.5 8.5 6 12l7.5-8"/></svg>
+        <span>离线自检</span>
+      </button>
+
+      <details class="rail-fold rail-recent">
+        <summary><span>最近运行（<span id="recentCount">0</span>）</span></summary>
+        <div class="rail-recent-hd">
+          <button type="button" class="ghost" id="recentAll">全部记录 →</button>
+        </div>
+        <div class="rgrid rail-rgrid" id="recentGrid"></div>
+      </details>
+
+      <details class="rail-fold">
+        <summary>运行历史与指标</summary>
+        <div class="railgrp tight">会话历史</div>
+        <div id="runList"><div class="empty" style="padding:4px 10px">还没有运行记录</div></div>
+        <div class="railgrp tight">状态</div>
+        <div class="qcard" id="qcConsist"><div class="ic"><svg viewBox="0 0 16 16"><path d="M2 4h12M2 8h12M2 12h12"/></svg></div>
+          <div><div class="t">点表</div><div class="s" id="qcConsistS">—</div></div></div>
+        <div class="qcard" id="qcStep"><div class="ic"><svg viewBox="0 0 16 16"><circle cx="3" cy="8" r="2"/><circle cx="13" cy="8" r="2"/><path d="M5 8h6"/></svg></div>
+          <div><div class="t">仿真</div><div class="s" id="qcStepS">—</div></div></div>
+        <div class="qcard" id="qcFault"><div class="ic"><svg viewBox="0 0 16 16"><path d="M8 2 15 14H1z"/><path d="M8 6v4"/></svg></div>
+          <div><div class="t">台账</div><div class="s" id="qcFaultS">—</div></div></div>
+        <div class="qcard" id="qcAgent"><div class="ic"><svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="8" rx="2"/><path d="M8 3V1"/></svg></div>
+          <div><div class="t">Agent</div><div class="s" id="qcAgentS">—</div></div></div>
+        <div class="kgrid">
+          <div class="kpi wide"><div class="k">通过率</div><div class="v" id="kPass">—</div><div class="h" id="kPassH">—</div></div>
+          <div class="kpi"><div class="k">运行</div><div class="v" id="kRuns">—</div></div>
+          <div class="kpi"><div class="k">轮次</div><div class="v" id="kTurns">—</div></div>
+          <div class="kpi"><div class="k">耗时</div><div class="v" id="kSecs">—</div></div>
+          <div class="kpi"><div class="k">故障</div><div class="v" id="kFaults">—</div><div class="h" id="kFaultsH"></div></div>
+        </div>
+        <div class="railgrp tight">工具耗时<span id="latTag" style="margin-left:auto;letter-spacing:0"></span></div>
+        <div class="latbox" id="latBox"><div class="empty">—</div></div>
+      </details>
+
+      <div class="railfoot" id="railFoot">—</div>
+    </div>
+
+    <!-- 左下角固定 Account Anchor & 向上弹出 Popover -->
+    <div class="acct-anchor" id="acctAnchor">
+      <div class="acct-popover" id="acctPopover" role="menu" aria-label="账户菜单">
+        <div class="pop-head">
+          <b id="popUserTitle">local</b>
+          <span id="popUserSub">default · 观察者</span>
+          <span id="acctBox" style="display:none;font-size:11px;color:var(--text-muted);margin-top:2px">余额：<span id="acctBal">—</span></span>
+        </div>
+        <button type="button" class="pop-item" id="popProfile">个人资料与安全设置</button>
+        <button type="button" class="pop-item" id="popPerms">查看当前角色权限矩阵</button>
+        <button type="button" class="pop-item" id="popTour">重新查看操作引导</button>
+        <div class="pop-sec">
+          <div class="pop-lbl">界面风格（保留 4 套）</div>
+          <div class="seg-mini grid4" id="popStyleSeg">
+            <button type="button" data-ui="clear" class="on">液态玻璃</button>
+            <button type="button" data-ui="paper">纸白工程台</button>
+            <button type="button" data-ui="tactile">触感仪表盘</button>
+            <button type="button" data-ui="amber">暖琥珀玻璃</button>
+          </div>
+        </div>
+        <div class="pop-sec">
+          <div class="pop-lbl">外观主题</div>
+          <div class="seg-mini" id="popThemeSeg">
+            <button type="button" data-th="system">跟随系统</button>
+            <button type="button" data-th="light">浅色</button>
+            <button type="button" data-th="dark" class="on">深色</button>
+          </div>
+        </div>
+        <div class="pop-sec" id="popRoleSwitch" style="display:none">
+          <div class="pop-lbl">本地预览角色切换</div>
+          <div class="seg-mini">
+            <button type="button" data-role="user">观察者</button>
+            <button type="button" data-role="engineer">工程师</button>
+            <button type="button" data-role="admin">管理员</button>
+          </div>
+        </div>
+        <div class="pop-sec">
+          <button type="button" class="pop-item danger" id="popAuthAction">登录账号</button>
+        </div>
+      </div>
+      <button type="button" class="acct-btn" id="acctAnchorBtn" aria-haspopup="menu">
+        <span class="acct-avatar" id="acctAvatar">L</span>
+        <span class="acct-meta">
+          <span class="acct-name" id="acctName">local</span>
+          <span class="role-badge role-user" id="acctRoleBadge">观察者</span>
+        </span>
+        <span class="acct-dots">⋯</span>
+      </button>
+    </div>
+  </aside>
+
+  <main class="views">
+
+    <!-- ========== 首页（极简工作台）========== -->
+    <section class="view active" id="v-summary">
+      <div class="hero">
+        <h1>今天想让 Agent 做什么？</h1>
+
+        <div class="hero-bar">
+          <div class="seg" id="heroModes">
+            <button class="on" data-mode="agent">写 ST 并验证</button>
+            <button data-mode="spec">题面 → 点表</button>
+            <button data-mode="tests">跑用例</button>
+            <button data-mode="trend">趋势调参</button>
+          </div>
+          <span class="sub" id="heroSub">一句话描述控制需求，Agent 写 ST、校验、逐周期仿真</span>
+        </div>
+
+        <div class="composer">
+          <div class="main">
+            <textarea id="heroPrompt" aria-label="控制需求描述" placeholder="描述控制需求，按下启动后 1 号皮带立即启动，2 秒后 2 号启动；按停止全部停下…"></textarea>
+            <div class="row">
+              <button type="button" class="up-btn" id="heroUp" data-min-role="engineer" data-deny-mode="lock" title="导入 .st 文件">＋ 导入 .st</button>
+              <span class="chip" id="heroProj">项目：—</span>
+              <span class="chip" id="heroModel">模型：—</span>
+              <button type="button" class="chip vendor-res" id="btnVendorBal" style="display:none" title="模型厂商真实余额（点击刷新）">厂商余额：查询中…</button>
+              <span class="send">
+                <span class="hint">Ctrl+Enter</span>
+                <button class="primary" id="heroRun" title="运行 Agent（留空直接执行当前项目，有内容按描述执行）" aria-label="运行 Agent">↑</button>
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div class="quick" id="heroQuick">
+          <span>示例</span>
+          <button data-q="用 ST 写一个启停保电路：Start 按下 Motor 自锁，Stop 断开且优先。写完用仿真验证。">启停保电路</button>
+          <button data-q="用 ST 写三层皮带顺序启动：Start 后 1 号立即启动，约 2 秒后 2 号，再 2 秒后 3 号；按 Stop 立即全部停止。">三层皮带顺控</button>
+          <button data-q="用 ST 自己实现延时启动：Start=1 后延时约 300ms 电机才为 1，用仿真验证时序。">延时启动</button>
+        </div>
+
+        <div id="dirBanner" class="dirbanner compact" style="display:none">
+          <span class="db-welcome" id="dirWelcome"></span>
+          <span class="db-sugs" id="dirSugs" style="display:none"></span>
+          <span class="db-note" id="dirNote"></span>
+        </div>
+
+        <div id="heroDockSlot" class="hero-dock-slot">
+          <section class="dock sim-dock" id="simDock">
+            <div class="sim-dock-head">
+              <button class="run" id="bStart" title="启动仿真">▶ 启动</button>
+              <button type="button" class="ghost sim-expand-btn" id="bDockToggle" title="展开/收起控制面板" aria-expanded="false" aria-label="展开或收起控制面板">▾</button>
+              <div class="sim-dock-ext">
+                <button class="pause" id="bPause">⏸ 暂停</button>
+                <button class="stop" id="bStop">⏹ 停止</button>
+                <button id="bReset">↺ 复位</button>
+                <span class="sep"></span>
+                <button id="bPrev" title="上一周期" aria-label="上一周期">◀</button>
+                <button id="bNext" title="下一周期" aria-label="下一周期">▶</button>
+                <button id="bSpeed" title="回放速度" aria-label="切换回放速度">1×</button>
+                <span class="badge" id="stBadge"><span class="dot"></span><span id="stText">待命</span></span>
+              </div>
+            </div>
+            <div class="sim-dock-body" id="simDockBody">
+              <div class="sim-dock-row">
+                <span class="sim-lbl">手动输入</span>
+                <div class="grp" id="manualBox"></div>
+                <div class="prog">
+                  <span class="ptxt">第 <b id="pCyc">0</b> / <b id="pTot">0</b> 周期 · <b id="pStepTxt">—</b></span>
+                  <div class="pbar"><i id="pBar"></i></div>
+                </div>
+              </div>
+              <div class="sim-dock-row sim-dock-meta">
+                <div id="verdict" style="color:var(--dim)">待命</div>
+                <div class="stat">轮次<b id="mTurns">—</b></div>
+                <div class="stat">工具<b id="mTools">—</b></div>
+                <div class="stat">耗时<b id="mSecs">—</b></div>
+                <div class="stat" title="本次运行消耗的 token">tokens<b id="mTok">—</b></div>
+                <div id="speak"></div>
+                <span class="wm" id="ver">—</span>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========== 记录 ========== -->
+    <section class="view" id="v-log">
+      <div class="split2">
+        <section class="panel">
+          <h2>最近运行</h2>
+          <div class="body" style="padding:0 10px">
+            <table class="dt">
+              <thead><tr><th>时间</th><th style="text-align:left">项目</th><th>结果</th><th>轮次</th><th>工具</th><th>耗时</th><th>故障</th></tr></thead>
+              <tbody id="histBody"></tbody>
+            </table>
+          </div>
+        </section>
+        <section class="panel">
+          <h2>耗时</h2>
+          <div class="body"><div id="trend"></div></div>
+        </section>
+      </div>
+    </section>
+
+    <!-- ========== 点表 ========== -->
+    <section class="view" id="v-points">
+      <div class="split3" id="pointsGrid" style="grid-template-columns:1fr 1fr .9fr;flex:0 0 auto">
+        <section class="panel">
+          <h2>DI<span class="tag" id="diTag">—</span></h2>
+          <div class="body"><div id="diList"></div></div>
+        </section>
+        <section class="panel">
+          <h2>DO<span class="tag" id="doTag">—</span></h2>
+          <div class="body"><div id="doList"></div></div>
+        </section>
+        <section class="panel">
+          <h2>AI<span class="tag" id="aiTag">—</span></h2>
+          <div class="body">
+            <div id="aiList"></div>
+            <div class="consist" id="consistBox">—</div>
+            <div class="sec">点表来源</div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              <button class="ghost" id="btnTask" data-min-role="admin" data-deny-mode="hide">题面 → AI 草案</button>
+              <button type="button" class="ghost" id="btnImportTia" data-min-role="engineer" data-deny-mode="lock" title="支持西门子博图 TIA 导出的 .xlsx / .csv / .tsv 变量表">导入 TIA 变量表</button>
+              <input type="file" id="tiaFileIn" accept=".xlsx,.csv,.tsv,.txt" hidden>
+            </div>
+            <div id="infBar" style="display:none;margin-top:8px;gap:8px;align-items:center;flex-wrap:wrap">
+              <span class="inf" id="infTag">待确认</span>
+              <button class="ghost" id="bSaveSpec" data-min-role="admin" data-deny-mode="hide">确认并保存</button>
+              <button class="ghost" id="bSpecRestore" data-min-role="admin" data-deny-mode="hide" style="display:none">恢复上一版</button>
+              <div id="ilEdit" style="flex-basis:100%"></div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <section class="panel" style="flex:1 1 auto">
+        <h2>点位跳变</h2>
+        <div class="body" style="padding:0 10px">
+          <table class="dt" style="table-layout:fixed">
+            <thead><tr><th style="width:92px">周期</th><th style="width:150px;text-align:left">点位</th><th style="text-align:left">名称</th><th style="width:110px;text-align:left">变化</th><th style="width:80px;text-align:left">类型</th></tr></thead>
+            <tbody id="chgBody"></tbody>
+          </table>
+        </div>
+      </section>
+    </section>
+
+    <!-- ========== 步序 ========== -->
+    <section class="view" id="v-flow">
+      <section class="panel" style="flex:0 0 auto">
+        <h2>步序<span class="tag" id="flowTag">—</span></h2>
+        <div class="body">
+          <div class="flow" id="flow"></div>
+          <div class="flowmeta">
+            <span>当前步 <b id="mStep">—</b></span>
+            <span>扫描周期 <b id="mScan">10 ms</b></span>
+            <span>已运行 <b id="mCyc">0</b> 周期</span>
+            <span>走过 <b id="mVisited">0</b> 步</span>
+            <span id="mWarn">—</span>
+          </div>
+        </div>
+      </section>
+
+      <div style="flex:1;min-height:0;display:grid;grid-template-columns:1.4fr 1fr;gap:12px">
+        <section class="panel">
+          <h2>步序明细</h2>
+          <div class="body" style="padding:0 10px">
+            <table class="dt" style="table-layout:fixed">
+              <thead><tr><th style="width:54px">步</th><th style="width:84px">名称</th><th style="text-align:left">动作</th><th style="text-align:left">判定与跳转</th><th style="width:66px">状态</th></tr></thead>
+              <tbody id="stepBody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <div style="display:flex;flex-direction:column;gap:12px;min-height:0">
+          <section class="panel" style="flex:1 1 auto">
+            <h2>当前故障<span class="tag" id="faultTag">—</span></h2>
+            <div class="body" id="faults"></div>
+          </section>
+          <section class="panel" style="flex:0 0 auto">
+            <h2>本周期输出<span class="tag" id="stepTag">—</span></h2>
+            <div class="body"><div class="chipset" id="outChips"></div></div>
+          </section>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========== 故障 ========== -->
+    <section class="view" id="v-fault">
+      <section class="panel" style="margin-bottom:10px">
+        <h2>用例与覆盖率<span class="tag" id="covTag">还没跑</span>
+          <button class="ghost" id="bRunTests">全部执行</button></h2>
+        <div class="body" style="display:grid;grid-template-columns:1.6fr 1fr;gap:14px">
+          <div style="min-width:0">
+            <table class="dt" id="testTable">
+              <thead><tr><th>用例</th><th style="width:88px">结果</th><th style="text-align:left">说明</th></tr></thead>
+              <tbody id="testBody"><tr><td colspan="3" class="empty">还没有用例</td></tr></tbody>
+            </table>
+          </div>
+          <div id="covBox" style="font-size:12px;line-height:1.7"></div>
+        </div>
+        <div class="sec" style="padding:0 12px;display:flex;align-items:center;gap:8px">安全规则
+          <button class="ghost" id="bSafetySave" data-min-role="admin" data-deny-mode="hide" style="margin-left:auto">保存安全规则</button></div>
+        <div class="body" id="safetyBox" style="padding-top:6px"></div>
+      </section>
+      <div class="split3" style="grid-template-columns:1.7fr 1fr">
+        <section class="panel">
+          <h2>故障台账
+            <button class="ghost" id="bExport" style="margin-left:auto">导出 CSV</button>
+            <button class="ghost" id="bClear" data-min-role="admin" data-deny-mode="hide">清空</button></h2>
+          <div class="body" style="padding:0 10px">
+            <table class="dt" id="logTable">
+              <thead><tr><th>时间</th><th>类型</th><th style="text-align:left">点位 / 联锁</th><th>周期</th><th style="text-align:left">发生了什么</th><th style="text-align:left">要做什么</th></tr></thead>
+              <tbody id="logBody"></tbody>
+            </table>
+          </div>
+        </section>
+        <section class="panel">
+          <h2>分类统计<span class="tag" id="kindTag">—</span></h2>
+          <div class="body"><div class="latbox" id="kindBox"></div></div>
+        </section>
+      </div>
+    </section>
+
+    <!-- ========== 代码 ========== -->
+    <section class="view" id="v-code">
+      <div style="flex:1;min-height:0;display:grid;grid-template-rows:1.15fr 1fr;gap:12px">
+        <section class="panel">
+          <h2>ST 代码<span class="tag" id="codeTag">—</span>
+            <button class="ghost" id="bAccept" data-min-role="admin" data-deny-mode="hide" style="display:none">接受修改</button>
+            <button class="ghost" id="bRollback" data-min-role="admin" data-deny-mode="hide" style="display:none">回滚候选版</button>
+            <button class="ghost" id="bUseProject" style="display:none">只看工程版</button>
+            <button class="ghost" id="bRestore" data-min-role="admin" data-deny-mode="hide" style="display:none">恢复上一版</button></h2>
+          <pre id="code"></pre>
+        </section>
+        <section class="panel">
+          <h2>时序<span class="tag" id="waveTag">—</span></h2>
+          <div id="wave"></div>
+        </section>
+      </div>
+    </section>
+
+    <!-- ========== Agent ========== -->
+    <section class="view" id="v-agent">
+      <section class="panel" id="accPanel" style="flex:0 0 auto;margin-bottom:10px">
+        <h2>验收包<span class="tag" id="accTag">无验收记录</span>
+          <span class="tag" id="accRun" style="font-family:var(--mono)"></span>
+          <button type="button" class="ghost" id="bExportPdf" data-min-role="engineer" data-deny-mode="lock" style="margin-left:auto" title="导出带 SHA-256 指纹、规则四态表、波形图与签字栏的正式 A4 PDF 验收报告">导出 PDF 报告</button>
+          <button type="button" class="ghost" id="bExportScl" data-min-role="admin" data-deny-mode="hide" title="导出通过验收的西门子博图 TIA Portal .scl 外部源文件">导出 TIA .scl</button></h2>
+        <div class="body">
+          <div id="accBanner"></div>
+          <div id="accBody"><div class="empty">跑一次 Agent 后这里会出现验收包。接受候选版前必须看它。</div></div>
+        </div>
+      </section>
+      <div class="agentgrid">
+        <section class="panel">
+          <h2>时间线<span class="tag" id="tlTag">—</span></h2>
+          <div class="body" id="timeline"><div class="empty">点右上角「运行 Agent」</div></div>
+        </section>
+        <div style="display:flex;flex-direction:column;gap:12px;min-height:0">
+          <section class="panel" style="flex:0 0 auto">
+            <h2>本次故障</h2>
+            <div class="body">
+              <div class="fcells">
+                <div class="fcell cool" id="fcSyntax"><div class="n" id="nSyntax">0</div><div class="l">语法</div></div>
+                <div class="fcell cool" id="fcSim"><div class="n" id="nSim">0</div><div class="l">仿真违约</div></div>
+                <div class="fcell cool" id="fcBlock"><div class="n" id="nBlock">0</div><div class="l">治理拦截</div></div>
+                <div class="fcell cool" id="fcTool"><div class="n" id="nTool">0</div><div class="l">工具失败</div></div>
+              </div>
+              <div id="faultList" style="margin-top:8px"><div class="empty">未运行</div></div>
+            </div>
+          </section>
+          <section class="panel" style="flex:1 1 auto">
+            <h2>工具耗时</h2>
+            <div class="body"><div class="latbox" id="agentLat"><div class="empty">未运行</div></div></div>
+          </section>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========== 设备 ========== -->
+    <section class="view" id="v-dev">
+      <section class="panel" style="flex:0 0 auto">
+        <h2>设备块图<span class="tag" id="devTag">—</span></h2>
+        <div class="body">
+          <div class="devflow" id="devMain"></div>
+          <div class="devflow" id="devExt" style="margin-top:8px"></div>
+          <div class="schema" id="devSchema"></div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>扩展清单</h2>
+        <div class="body" style="padding:0 10px">
+          <table class="dt">
+            <thead><tr><th>设备</th><th style="text-align:left">通信</th><th style="text-align:left">端口 → 点表</th><th style="text-align:left">进度</th><th>状态</th></tr></thead>
+            <tbody id="devBody"></tbody>
+          </table>
+        </div>
+      </section>
+    </section>
+
+    <!-- ========== 外部工具插件 + EPLAN 2.9 工程互联 ========== -->
+    <section class="view" id="v-adapters">
+      <section class="panel" style="flex:0 0 auto;margin-bottom:12px">
+        <h2>外部工具与插件</h2>
+        <div class="body">
+          <div class="view-toolbar" style="margin-bottom:14px">
+            <span style="font-size:12.5px;color:var(--text-secondary)">安装下方所需工具后，点击右侧按钮会自动探测本机路径并挂载插件。</span>
+            <button type="button" class="primary sm" id="btnAdRefresh" data-min-role="admin" data-deny-mode="hide" style="margin-left:auto">重新检测并自动挂载</button>
+          </div>
+          <div id="adaptersGrid" class="ad-rows"><div class="empty">点击左侧「外部适配器」加载工具状态…</div></div>
+        </div>
+      </section>
+      <section class="panel" style="flex:0 0 auto" id="eplanBox">
+        <h2>EPLAN Electric P8 2.9 工程互联（AutomationML .aml）<span class="tag">离线零授权 + W3u.exe 脚本</span></h2>
+        <div class="body">
+          <div class="view-toolbar" style="margin-bottom:10px">
+            <span style="font-size:12.5px;color:var(--text-secondary)">支持解析 EPLAN 2.9 导出的 <code>.aml / .xml</code> 变量与 GUID 映射，也可把当前 PLC 点表导出为 AutomationML 2.0 副本回传 EPLAN / TIA Portal。</span>
+            <div style="display:flex;gap:8px;margin-left:auto;flex-wrap:wrap">
+              <button type="button" class="ghost sm" id="btnEplanImport">导入 .aml 预览</button>
+              <input type="file" id="eplanFileIn" accept=".aml,.xml" hidden>
+              <button type="button" class="primary sm" id="btnEplanExport">导出当前点表为 .aml</button>
+            </div>
+          </div>
+          <div id="eplanResult" class="empty" style="text-align:left;padding:10px 12px">暂未导入 AML 文件；点击「导入 .aml 预览」可校验符号地址、I/O 方向与 GUID 绑定。</div>
+        </div>
+      </section>
+    </section>
+
+    <!-- ========== 实训考核评分 & 交付分层（原创） ========== -->
+    <section class="view" id="v-training">
+      <section class="panel" style="flex:0 0 auto;margin-bottom:12px">
+        <h2>ST 逻辑实训考核与自动评分<span class="tag">原创离线教学闭环 · 满分 100</span></h2>
+        <div class="body">
+          <div class="view-toolbar" style="margin-bottom:10px">
+            <span style="font-size:12.5px;color:var(--text-secondary)">评分规则：ST 语法编译（25 分） + 点表引用一致（25 分） + 安全联锁与用例通过率（50 分）。</span>
+            <button type="button" class="primary sm" id="btnRunGrade" style="margin-left:auto">立即评测当前工程</button>
+          </div>
+          <div id="gradeSummary" class="grade-card">
+            <div class="grade-score-box"><b class="num" id="gradeNum">—</b><span>总分 / 100</span></div>
+            <div class="grade-bars" id="gradeBars"><div class="empty">点击「立即评测当前工程」生成成绩单与复盘明细</div></div>
+          </div>
+          <div id="gradeCases" style="margin-top:10px"></div>
+          <div class="grade-note">边界声明：自动评分仅用于离线教学练习与逻辑复盘，不验证真实电气回路，也不作为现场调试或送电依据。</div>
+        </div>
+      </section>
+      <section class="panel" style="flex:0 0 auto">
+        <h2>版本交付分层概览<span class="tag">基于 config/modules.json</span></h2>
+        <div class="body" style="padding:0 12px 12px">
+          <table class="dt">
+            <thead><tr><th style="text-align:left">能力模块</th><th style="text-align:left">社区基础版（本地使用）</th><th style="text-align:left">企业扩展包（私有交付）</th></tr></thead>
+            <tbody id="tierMatrixBody">
+              <tr><td style="text-align:left"><b>PLC 逻辑与仿真</b></td><td style="text-align:left">ST 校验、逐周期回放、自动实训评分与 TIA <code>.scl</code>/点表</td><td style="text-align:left">行业模板工程库 + 批量回归验收用例集</td></tr>
+              <tr><td style="text-align:left"><b>外部工具与 EPLAN 2.9</b></td><td style="text-align:left">工具官方下载清单 + 自动挂载 + 离线 AML 交换</td><td style="text-align:left">内网镜像包 + 哈希签名策略 + 自动化脚本模板</td></tr>
+              <tr><td style="text-align:left"><b>模型 API 接口</b></td><td style="text-align:left">全员可配置 22 个国内外官方 OpenAI 兼容预设</td><td style="text-align:left">内网私有模型网关 + 配额统计与审计报表</td></tr>
+              <tr><td style="text-align:left"><b>安全与部署交付</b></td><td style="text-align:left">单机 L0/L1/L2 隔离 + PDF 验收报告导出</td><td style="text-align:left">多租户 RBAC + G2 全局急停 + Docker 内网部署</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </section>
+
+    <!-- ========== 标准器件与端子速查库（原创公开 IEC 规范） ========== -->
+    <section class="view" id="v-catalog">
+      <section class="panel" style="flex:1 1 auto">
+        <h2>标准器件与端子速查库<span class="tag">原创公开 IEC / 接口规范 · 零第三方目录图片</span></h2>
+        <div class="body">
+          <div class="view-toolbar" style="margin-bottom:12px">
+            <input type="search" id="catSearch" placeholder="搜索位号（KM/SB/U）、名称或端子…" aria-label="搜索器件" />
+            <div class="seg" id="catFilterSeg">
+              <button type="button" class="on" data-cat="all">全部</button>
+              <button type="button" data-cat="电源">电源</button>
+              <button type="button" data-cat="安全">安全</button>
+              <button type="button" data-cat="执行">执行</button>
+              <button type="button" data-cat="接口">接口</button>
+              <button type="button" data-cat="传感">传感</button>
+              <button type="button" data-cat="主控">主控</button>
+              <button type="button" data-cat="调试">调试</button>
+            </div>
+          </div>
+          <div id="catalogGrid" class="cat-grid"><div class="empty">加载中…</div></div>
+        </div>
+      </section>
+    </section>
+
+    <!-- ========== 趋势 ========== -->
+    <section class="view" id="v-signal">
+      <section class="panel" style="flex:0 0 auto">
+        <h2>趋势预警<span class="sigtag" id="sigDemoTag">演示数据</span></h2>
+        <div class="body" style="padding:6px 12px 0;font-size:12px;color:var(--warn);line-height:1.6">
+          本页数据为<b>公式合成</b>的 40 帧演示曲线，<b>不是现场测点</b>。在满足「带时间戳的真实测点入库、事先冻结人工基线与盲测协议、盲测 ≥ 人工基线」三项之前，
+          这里的阈值搜索只能叫演示，不构成现场预警证据，也不构成「自我改进」能力。
+        </div>
+        <div class="sigctl">
+          <select id="sigDs" aria-label="选择信号数据集"></select>
+          <button class="btn run" id="sigPlay">▶ 播放</button>
+          <button class="btn" id="sigStep">单帧</button>
+          <button class="btn" id="sigPrev">上一帧</button>
+          <button class="btn" id="sigReset">重置</button>
+          <span class="cur" id="sigCur">第 0 / 40 帧</span>
+          <button class="btn" id="sigScanBtn">阈值扫描</button>
+          <button class="btn" id="sigInject" data-min-role="admin" data-deny-mode="hide">特征喂给 Agent：关</button>
+          <span class="sp" id="sigDesc"></span>
+        </div>
+      </section>
+
+      <div class="sigrows" id="sigRows"></div>
+
+      <div class="sigbars">
+        <div class="sigbar">
+          <div class="h"><b>阈值判定</b><span>只看有没有碰到跳闸线 125 ℃</span></div>
+          <div class="track"><div class="tri" style="left:100%"><span>125 ℃</span></div><div class="dot" id="sigDotT" style="left:0%"></div></div>
+          <div class="cmp"><span id="sigThr">—</span><span class="v" id="sigThrV">—</span></div>
+        </div>
+        <div class="sigbar">
+          <div class="h"><b>趋势判定</b><span>RSI ≥ 70 且温升 ≥ 0.5 ℃/min 且 R² ≥ 0.85，再确认 5 帧</span></div>
+          <div class="track g"><div class="tri" style="left:70%"><span>RSI 70</span></div><div class="dot" id="sigDotR" style="left:0%"></div></div>
+          <div class="cmp"><span id="sigRsi">—</span><span class="v" id="sigRsiV">—</span></div>
+        </div>
+      </div>
+
+      <div class="sigsum" id="sigSum">
+        <div class="steps">
+          <div><b>测点状态</b><span id="sigS1">—</span></div>
+          <div><b>判定依据</b><span id="sigS2">—</span></div>
+          <div><b>建议</b><span id="sigS3">—</span></div>
+        </div>
+      </div>
+
+      <section class="panel" id="sigScan" style="display:none;flex:0 0 auto">
+        <h2>阈值扫描</h2>
+        <div class="body" style="display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:6px 12px">
+          <div><div class="sec" style="margin-top:4px">RSI 上界 × 斜率阈值</div><table class="sig" id="sigScanT"></table></div>
+          <div><div class="sec" style="margin-top:4px">确认窗长度</div><table class="sig" id="sigScanC"></table></div>
+        </div>
+      </section>
+    </section>
+
+    <!-- ========== 调参 ========== -->
+    <section class="view" id="v-rsi">
+      <section class="panel" style="flex:0 0 auto">
+        <h2>阈值自搜索</h2>
+        <div class="sigctl">
+          <button class="btn run" id="rsiStart">▶ 从初版开始（6 轮）</button>
+          <button class="btn" id="rsiStart2">接着当前再搜 3 轮</button>
+          <button class="btn" id="rsiBase">装回基线</button>
+          <span class="sp" id="rsiMsg">—</span>
+        </div>
+      </section>
+      <div class="rsigrid">
+        <div class="rsichart">
+          <div class="h"><span><i style="background:var(--text)"></i>训练分</span><span><i style="background:var(--warn)"></i>盲测分（不反馈给模型）</span><span id="rsiChartTag" style="margin-left:auto"></span></div>
+          <svg id="rsiChart" viewBox="0 0 600 220" preserveAspectRatio="none"></svg>
+        </div>
+        <div class="rsiparams">
+          <div class="sec" style="margin-top:2px">当前阈值</div>
+          <table id="rsiParams"></table>
+          <div class="note" id="rsiTpl" style="margin-top:6px"></div>
+        </div>
+        <div class="rsimem">
+          <div class="sec" style="margin-top:2px">搜索记忆</div>
+          <table>
+            <thead><tr><th style="width:36px">轮</th><th style="width:165px">改了什么</th><th>理由</th><th>预期</th><th style="width:80px">训练分</th><th style="width:110px">盲测分</th><th style="width:150px">结果</th></tr></thead>
+            <tbody id="rsiMem"><tr><td colspan="7" class="empty">还没跑</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========== 安全审批与 G2 Kill Switch 控制台（新增） ========== -->
+    <section class="view" id="v-security">
+      <section class="panel" style="flex:1 1 auto">
+        <h2>安全审批与 G2 Kill Switch 控制台<span class="tag">L2 真机变更单次审批 · Engineer 只读本人 / Admin 审批与急停</span>
+          <button type="button" class="ghost sm" id="btnSecRefresh" style="margin-left:auto">刷新队列</button>
+        </h2>
+        <div class="body">
+          <div class="ks-panel">
+            <div>
+              <b style="font-size:13.5px;color:#fca5a5;display:block;margin-bottom:4px">G2 全局真机一键急停（Kill Switch）</b>
+              <div id="ksStateLabel" class="ks-state ok">未触发 · 真机审批受控就绪</div>
+            </div>
+            <button type="button" class="ghost danger" id="btnOpenKillModal" data-min-role="admin" data-deny-mode="lock">触发急停锁定</button>
+          </div>
+          <div id="secApprList" class="appr-list"><div class="empty">加载中…</div></div>
+          <div id="opsStatusBox" class="ops-box" data-min-role="admin" data-deny-mode="hide" style="display:none">
+            <div class="ops-hd">
+              <div>
+                <b>运维、加密备份与每日审计归档</b>
+                <span class="ops-sub">仅管理员可见 · 不回传密钥或 Webhook 地址原文</span>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <button type="button" class="ghost sm" id="btnOpsBackup">立即备份</button>
+                <button type="button" class="ghost sm" id="btnOpsArchive">归档往日审计 CSV</button>
+              </div>
+            </div>
+            <div id="opsStatusGrid" class="ops-grid"><div class="empty">加载中…</div></div>
+          </div>
+        </div>
+      </section>
+    </section>
+
+    <!-- ========== 团队与三级 RBAC 权限管理（新增，仅 Admin） ========== -->
+    <section class="view" id="v-team">
+      <section class="panel" style="flex:1 1 auto">
+        <h2>团队与权限管理<span class="tag">三级 RBAC：user &lt; engineer &lt; admin · 禁止停用或降级最后一个活跃 Admin</span></h2>
+        <div class="body">
+          <div class="view-toolbar">
+            <input type="search" id="teamSearch" placeholder="搜索用户名、租户或用户 ID…" aria-label="搜索成员" />
+            <div class="seg" id="teamFilterSeg">
+              <button type="button" class="on" data-rf="all">全部</button>
+              <button type="button" data-rf="admin">管理员</button>
+              <button type="button" data-rf="engineer">工程师</button>
+              <button type="button" data-rf="user">观察者</button>
+            </div>
+            <button type="button" class="primary" id="btnNewUser" style="margin-left:auto">＋ 新建成员</button>
+          </div>
+          <table class="dt">
+            <thead>
+              <tr>
+                <th style="text-align:left">成员</th>
+                <th>角色</th>
+                <th>状态</th>
+                <th>创建时间</th>
+                <th style="text-align:right">操作</th>
+              </tr>
+            </thead>
+            <tbody id="teamBody"><tr><td colspan="5" class="empty">加载中…</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+    </section>
+
+    <div id="viewsDockSlot" class="views-dock-slot" style="display:none"></div>
+  </main>
+
+  <!-- 右侧结果预览区 -->
+  <aside id="resultPanel">
+    <div class="rp-head">
+      <b>结果</b><span class="tag" id="panelTag">无产物</span>
+      <button type="button" class="modal-x" id="panelClose" title="收起结果面板" aria-label="关闭">×</button>
+    </div>
+    <div id="panelTabs"></div>
+    <div id="panelBody"><div class="empty">跑一次 Agent 后，这里会出现产物：代码、点表、轨迹、结论、验收包。</div></div>
+  </aside>
+</div>
+<button id="panelToggle" title="展开/收起结果面板">◂ 展开结果</button>
+<div id="speakToast" class="speak-toast" role="status" aria-live="polite"></div>
+
+<div id="taskMask" class="modal-mask" style="display:none">
+  <div class="modal" role="dialog" aria-modal="true" aria-label="题面 → AI 草案" style="width:min(960px,92vw)">
+    <div class="modal-hd"><h3>题面 → AI 草案<span id="taskProj" style="font-size:11px;color:var(--dim);font-weight:400;margin-left:8px"></span></h3><button type="button" class="modal-x" data-close="taskMask" title="关闭 (Esc)" aria-label="关闭">×</button></div>
+    <div class="modal-body">
+      <div class="frow" style="align-items:flex-start"><label for="taskText">题面</label>
+        <textarea id="taskText" rows="7" placeholder="粘贴题面：工艺描述、I/O 清单、步序、联锁要求、要验证的点。有 task.md 会自动带入。"></textarea></div>
+      <div class="btns" style="justify-content:flex-start;margin-top:8px">
+        <button id="taskSave" class="ghost">保存为 task.md</button>
+        <button id="taskGen" class="primary">生成草案</button>
+        <button id="taskCancel" class="ghost" style="display:none">取消</button>
+        <button id="taskDraftGet" class="ghost">载入上次草案</button>
+        <span id="taskStatus" style="font-size:12px;color:var(--dim);align-self:center"></span>
+      </div>
+      <div id="taskIssues" style="display:none;margin-top:8px"></div>
+      <div id="taskDiff" style="margin-top:8px"></div>
+    </div>
+    <div class="btns modal-ft">
+      <span id="taskApplyBar" style="display:none"><button id="taskApply" class="primary">应用勾选项</button></span>
+      <button id="taskClose" class="ghost">关闭</button>
+    </div>
+  </div>
+</div>
+<div id="dropMask"><div>松开鼠标 · 导入为项目</div></div>
+<!-- 3 步可跳过操作引导 -->
+<div id="tourMask" class="tour-mask" style="display:none" role="dialog" aria-modal="true" aria-label="快速上手引导">
+  <div class="tour-card">
+    <div class="tour-hd">
+      <span class="tour-badge" id="tourBadge">步骤 1 / 3</span>
+      <button type="button" class="modal-x" id="tourClose" title="跳过引导 (Esc)" aria-label="跳过">×</button>
+    </div>
+    <h3 id="tourTitle">① 选方向与工程</h3>
+    <p id="tourBody">在左上角选择工程方向（PLC 或嵌入式）与项目，也可拖入 .st、.ioc 或 EPLAN .aml 文件直接开始。</p>
+    <div class="tour-dots" id="tourDots">
+      <i class="on"></i><i></i><i></i>
+    </div>
+    <div class="tour-ft">
+      <button type="button" class="ghost sm" id="tourSkip">跳过</button>
+      <div style="display:flex;gap:8px;margin-left:auto">
+        <button type="button" class="ghost sm" id="tourPrev" style="display:none">上一步</button>
+        <button type="button" class="primary sm" id="tourNext">下一步</button>
+      </div>
+    </div>
+  </div>
+</div>
+<script src="/js/core.js"></script>
+<script src="/js/state.js"></script>
+<script src="/js/renderers.js"></script>
+<script src="/js/panel.js"></script>
+<script src="/js/directions.js"></script>
+<script src="/js/account.js"></script>
+<script src="/js/admin_views.js"></script>
+<script src="/js/replay.js"></script>
+<script src="/app.js"></script>
+<script src="/js/wave.js"></script>
+<script src="/js/devices.js"></script>
+<script src="/js/cases.js"></script>
+<script src="/js/agent_view.js"></script>
+<script src="/js/stats.js"></script>
+<script src="/js/points_edit.js"></script>
+<script src="/js/llm_cfg.js"></script>
+<script src="/js/mcp.js"></script>
+<script src="/js/spec_draft.js"></script>
+<script src="/js/signal.js"></script>
+</body>
+</html>

@@ -1,0 +1,35 @@
+# gongkong 企业内网 Web 服务镜像（不含 LGPL/GPL 编译器二进制，可通过挂载卷 + GK_PLC_EXE 接入）
+# 构建：docker build -f deploy/Dockerfile.web -t gongkong-web:v18.7 .
+FROM python:3.13-slim
+
+WORKDIR /app
+ENV PYTHONUTF8=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+# 创建最小权限非 root 用户
+RUN groupadd -r gongkong && useradd -r -g gongkong -d /app -s /sbin/nologin gongkong
+
+COPY pyproject.toml requirements.lock ./
+RUN pip install --no-cache-dir -r requirements.lock
+
+# 复制应用代码（显式排除 .git / .env / out / bin/plc* 通过 .dockerignore 或 COPY 白名单）
+COPY *.py ./
+COPY gk ./gk
+COPY webapp ./webapp
+COPY web ./web
+COPY exporters ./exporters
+COPY importers ./importers
+COPY directions ./directions
+COPY config/modules.json ./config/modules.json
+COPY THIRD_PARTY_NOTICES.md ./
+
+RUN mkdir -p /app/out /app/config /app/projects && chown -R gongkong:gongkong /app
+
+USER gongkong
+EXPOSE 7860
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:7860/healthz', timeout=3)" || exit 1
+
+CMD ["python", "web.py", "--host", "0.0.0.0", "--port", "7860"]

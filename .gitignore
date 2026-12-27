@@ -1,0 +1,70 @@
+# 工业智能体初级 · 忽略清单
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+out/
+.env
+*.log
+
+# 模型配置里带 API key，本机外部工具链/MCP 配置含本机绝对路径，绝不入库
+config/llm.json
+config/mcp.json
+config/stm32_bridge.json
+
+# 旧稿与临时备份
+*.bak
+*.bak.html
+*.rename_bak
+_boot_*.txt
+
+# 运行产物：每次跑用例/跑 agent 都会变，不入库
+projects/*/tests.last.json
+accept.jsonl
+out/runs/
+
+# 阶段 5 多人共用：身份库与按租户分的业务数据（运行时生成）
+out/platform.db
+out/platform.db-wal
+out/platform.db-shm
+out/tenants/
+
+# 依赖目录（dsh-plugin/node_modules 以前被提交进了仓库）
+node_modules/
+
+# dsh-plugin 里的引擎副本：由 setup.ps1 从 bin/plc.exe 复制，避免同一份 122MB 文件入库两次
+dsh-plugin/engine/plc.exe
+dsh-plugin/engine/plc
+
+# Linux 编译器（152MB）：由 deploy/setup_linux.sh 下载，不入库
+bin/plc
+!bin/plc.exe
+
+# 嵌入式方向金样例的 PlatformIO 构建产物（可再生）
+.pio/
+.pioenvs/
+.vscode/
+
+# UI 原型录屏媒体（避免大体积二进制污染 Git 历史）
+docs/ui-prototypes/media/*.mp4
+
+# Open-Core 商业授权与编译临时产物（私钥/客户证绝不入库）
+config/license.gk
+*.key
+*.pem
+*.pdb
+dist_pro_binaries/
+gk_pro/
+build/
+*.egg-info/
+
+# Hybrid Open-Core protections
+gk_pro_src/
+*.key
+*.pem
+config/license.gk
+*.pdb
+gk_pro/*.c
+*.pyx
+*.pxd
+docs/ui-prototypes/media/*.mp4
