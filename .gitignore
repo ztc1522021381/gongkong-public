@@ -54,7 +54,6 @@ config/license.gk
 *.pem
 *.pdb
 dist_pro_binaries/
-gk_pro/
 build/
 *.egg-info/
 
