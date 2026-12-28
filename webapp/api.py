@@ -1357,7 +1357,7 @@ def code_action(act: str, body: dict, ctx=None) -> dict:
     if act == "accept":
         req_run_id = str(body.get("run_id") or "").strip()
         if req_run_id:
-            pkg = store.load_acceptance(eff_ctx, req_run_id)
+            pkg = store.read_acceptance(eff_ctx, req_run_id)
             if pkg is None:
                 raise FileNotFoundError(f"找不到指定运行 {req_run_id!r} 的验收包")
         else:
@@ -1402,7 +1402,7 @@ def export_tia_scl(body: dict) -> dict:
         raise FileNotFoundError("没有可导出的源码")
     req_run_id = str(body.get("run_id") or "").strip()
     if req_run_id:
-        pkg = store.load_acceptance(ctx, req_run_id, verify_hash=True)
+        pkg = store.read_acceptance(ctx, req_run_id, verify_hash=True)
         if pkg is None:
             raise FileNotFoundError(f"找不到指定运行 {req_run_id!r} 的验收包")
     else:
@@ -1445,7 +1445,7 @@ def export_acceptance_report(body: dict) -> dict:
     ctx = _ctx(body)
     req_run_id = str(body.get("run_id") or "").strip()
     if req_run_id:
-        pkg = store.load_acceptance(ctx, req_run_id, verify_hash=True)
+        pkg = store.read_acceptance(ctx, req_run_id, verify_hash=True)
         if pkg is None:
             raise FileNotFoundError(f"找不到指定运行 {req_run_id!r} 的验收包")
     else:
@@ -2005,7 +2005,7 @@ def embedded_report_pdf(body: dict) -> dict:
     pkg = body.get("acceptance") if isinstance(body.get("acceptance"), dict) else None
     if pkg is None:
         if req_run_id:
-            pkg = store.load_acceptance(ctx, req_run_id, verify_hash=True)
+            pkg = store.read_acceptance(ctx, req_run_id, verify_hash=True)
             if pkg is None:
                 raise FileNotFoundError(f"找不到指定运行 {req_run_id!r} 的验收包")
         elif pid_raw:

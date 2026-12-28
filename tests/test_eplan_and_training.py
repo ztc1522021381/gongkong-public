@@ -13,10 +13,12 @@ if str(ROOT) not in sys.path:
 
 from gk.packs.embedded.adapters import build_default_registry  # noqa: E402
 from gk.packs.embedded.adapters.eda_eplan29 import export_gongkong_to_aml, parse_eplan_aml  # noqa: E402
+from tests._pro_test_util import has_pro_module, require_compiler, require_pro_module  # noqa: E402
 from webapp import api  # noqa: E402
 
 
 def test_eplan_aml_roundtrip_and_guid_binding():
+    require_pro_module("eplan_29")
     pts = [
         {"name": "DI_START", "dir": "DI", "addr": "%IX0.0", "type": "BOOL", "desc": "启动按钮"},
         {"name": "DO_PUMP", "dir": "DO", "addr": "%QX0.0", "type": "BOOL", "desc": "水泵控制"},
@@ -34,6 +36,7 @@ def test_eplan_aml_roundtrip_and_guid_binding():
 
 
 def test_eplan_aml_rejects_xxe_doctype():
+    require_pro_module("eplan_29")
     evil = b'<?xml version="1.0"?><!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><CAEXFile/>'
     with pytest.raises(ValueError, match="XXE"):
         parse_eplan_aml(evil)
@@ -43,10 +46,15 @@ def test_eplan_adapter_registered_and_offline_ready():
     reg = build_default_registry(ROOT)
     healths = {a["adapter_id"]: a for a in reg.health_all()}
     assert "eplan_p8_29" in healths
-    assert healths["eplan_p8_29"]["health"]["offline_ready"] is True
+    if has_pro_module("eplan_29"):
+        assert healths["eplan_p8_29"]["health"]["offline_ready"] is True
+    else:
+        assert healths["eplan_p8_29"]["health"]["offline_ready"] is False
+        assert healths["eplan_p8_29"]["health"]["reason"] == "pro_license_required"
 
 
 def test_eplan_api_import_and_export_routes():
+    require_pro_module("eplan_29")
     exported = api.eplan_export_aml({"id": "q1"})
     assert exported["ok"] is True
     assert exported["point_count"] > 0
@@ -56,6 +64,7 @@ def test_eplan_api_import_and_export_routes():
 
 
 def test_training_grade_returns_valid_breakdown():
+    require_compiler(ROOT)
     res = api.training_grade({"id": "q1"})
     assert res["ok"] is True
     assert res["score"] == 100
@@ -87,6 +96,7 @@ def test_frontend_has_four_selected_skins_and_new_views():
 
 
 def test_p0_3_eplan_blocks_arbitrary_aml_read_and_export_traversal(tmp_path):
+    require_pro_module("eplan_29")
     from gk.bus.adapters import AdapterRegistry
     from gk.packs.embedded.adapters.eda_eplan29 import Eplan29Adapter
     from webapp import identity
@@ -119,6 +129,7 @@ def test_p0_3_eplan_blocks_arbitrary_aml_read_and_export_traversal(tmp_path):
 
 
 def test_p0_4_eplan_w3u_command_has_no_embedded_quotes(tmp_path, monkeypatch):
+    require_pro_module("eplan_29")
     import types
 
     import runtime
@@ -153,6 +164,8 @@ def test_p2_1_training_grade_weak_weight_and_code_limit(monkeypatch):
     with pytest.raises(ValueError, match="256 KB"):
         api.training_grade({"id": "q1", "code": "A" * (256 * 1024 + 10)})
 
+    require_compiler(ROOT)
+
     total_tests = len(registry.load_spec("q1").get("tests") or [])
     assert total_tests > 0
     monkeypatch.setattr(
@@ -167,6 +180,7 @@ def test_p2_1_training_grade_weak_weight_and_code_limit(monkeypatch):
 
 
 def test_p2_2_eplan_deterministic_guid_is_rfc4122_v5():
+    require_pro_module("eplan_29")
     import uuid
 
     from gk.packs.embedded.adapters.eda_eplan29 import _deterministic_guid

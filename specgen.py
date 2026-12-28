@@ -541,7 +541,7 @@ def apply_sections(cur: dict, draft: dict, accept: dict) -> dict:
         new["tests"] = [_clean(t) for t in d["tests"] if t["key"] in sel_t and not t.get("invalid")]
     if accept.get("fault_vars") and draft.get("fault_vars") is not None:
         new["fault_vars"] = draft["fault_vars"]
-    if draft.get("state_var"):
+    if accept.get("state_var") and draft.get("state_var"):
         new["state_var"] = draft["state_var"]
     return new
 

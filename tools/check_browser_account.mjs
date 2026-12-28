@@ -156,6 +156,10 @@ async function withPage(url, fn) {
 }
 
 // ---------------------------------------------------------------- 主体 ----
+// 全程使用独立临时 GK_REPO_ROOT 隔离数据与数据库，绝不删除真实 out/platform.db 或 out/tenants/！
+const isoRoot = mkdtempSync(path.join(tmpdir(), "gk-acct-repo-"));
+mkdirSync(path.join(isoRoot, "out"), { recursive: true });
+const isoEnv = { GK_REPO_ROOT: isoRoot };
 const cfg = path.join(ROOT, "config", "llm.json");
 const cfgDir = path.dirname(cfg);
 const cfgBak = path.join(ROOT, "config", "llm.json.acctbak");
@@ -164,26 +168,18 @@ const hadCfg = existsSync(cfg);
 if (hadCfg) { writeFileSync(cfgBak, readFileSync(cfg)); }
 
 try {
-  // 清掉前一个检查留下的状态 —— 否则 A 阶段（自用）会读到别的测试造的产物/会话，
-  // 连续跑时结果不稳定。
-  for (const d of ["tenants", "sandbox", "sessions"]) {
-    try { rmSync(path.join(ROOT, "out", d), { recursive: true, force: true }); } catch {}
-  }
-  try { rmSync(path.join(ROOT, "out", "platform.db"), { force: true }); } catch {}
-  try { rmSync(path.join(ROOT, "out", "platform.db-wal"), { force: true }); } catch {}
-
   // ============ A. 没配 key + DSH_AUTH=off：自用，账户 UI 必须完全隐藏 ============
   if (existsSync(cfg)) rmSync(cfg, { force: true });
   const portA = await freePort();
-  await withServer(portA, { DSH_AUTH: "off" }, async (base) => {
+  await withServer(portA, { ...isoEnv, DSH_AUTH: "off" }, async (base) => {
     await withPage(`${base}/`, async (c) => {
       const scope = await c.eval("JSON.stringify(AUTH.scope)");
       check("A. 浏览器里 AUTH.scope.scope === self", String(scope).includes('"scope":"self"'), String(scope).slice(0, 80));
       check("A. needs_login_ui === false", String(scope).includes('"needs_login_ui":false'));
       check("A. 账户区隐藏", (await c.eval("getComputedStyle(document.getElementById('acctBox')).display")) === "none");
-      check("A. 登录遮罩隐藏", (await c.eval("getComputedStyle(document.getElementById('loginMask')).display")) === "none");
-      check("A. Agent 按钮可用（自用不拦运行）",
-        (await c.eval("document.getElementById('btnAgent').disabled")) === false);
+      check("A. 登录界面隐藏", (await c.eval("getComputedStyle(document.getElementById('authScreen')).display")) === "none");
+      check("A. 运行按钮可用（自用不拦运行）",
+        (await c.eval("document.getElementById('heroRun').disabled")) === false);
       const bal = await c.eval("document.getElementById('acctBal').textContent");
       check("A. 余额不显示（自用没有余额概念）", bal === "—" || bal === "", String(bal));
       // 自用模式下业务接口不需要登录
@@ -194,31 +190,28 @@ try {
 
   // ============ A2. 没配 key 但 DSH_AUTH=required：仍必须 401（不得因缺 llm.json 关闭认证） ============
   const portA2 = await freePort();
-  await withServer(portA2, { DSH_AUTH: "required" }, async (base) => {
+  await withServer(portA2, { ...isoEnv, DSH_AUTH: "required" }, async (base) => {
     const r = await fetch(`${base}/api/projects`);
     check("A2. DSH_AUTH=required 且无 llm.json 时仍返回 401", r.status === 401, String(r.status));
   });
 
-  // ============ B. 配了 key：账户 UI 出现，未登录弹登录框 ============
+  // ============ B. 配了 key：账户 UI 出现，未登录弹登录页 ============
   mkdirSync(cfgDir, { recursive: true });
   writeFileSync(cfg, JSON.stringify({
     base_url: "http://127.0.0.1:18080", api_key: "sk-through-proxy",
     model: "deepseek-chat", name: "验收用反代",
   }, null, 2), "utf-8");
   const portB = await freePort();
-  await withServer(portB, { DSH_AUTH: "required" }, async (base) => {
-    // 先建账户 + 充值（服务端）
+  await withServer(portB, { ...isoEnv, DSH_AUTH: "required" }, async (base) => {
+    // 先在隔离库里建账户 + 充值（服务端）
     const mk = spawn(PY, ["-c", `
 import sys; sys.path.insert(0, r'${ROOT}')
 from webapp import identity as I, credits as C
 I.init_db()
-with I._LOCK, I._conn() as c:
-    c.execute("DELETE FROM users WHERE tenant_id='acct-test'")
-    c.execute("DELETE FROM tenants WHERE tenant_id='acct-test'")
-uid = I.create_user('acct-test', 'me', 'pw-me')
+uid = I.create_user('acct-test', 'me', 'StrongPw1!')
 C.grant(I.Context('acct-test', uid, 's'), 77.0, '验收充值')
 print('ok')
-`], { cwd: ROOT, stdio: ["ignore", "pipe", "pipe"] });
+`], { cwd: ROOT, env: { ...process.env, ...isoEnv }, stdio: ["ignore", "pipe", "pipe"] });
     let mkOut = "";
     mk.stdout.on("data", (d) => { mkOut += d.toString(); });
     mk.stderr.on("data", (d) => { mkOut += d.toString(); });
@@ -229,47 +222,43 @@ print('ok')
       const scope = await c.eval("JSON.stringify(AUTH.scope)");
       check("B. 浏览器里 AUTH.scope.scope === external", String(scope).includes('"scope":"external"'), String(scope).slice(0, 80));
       check("B. 账户区显示", (await c.eval("getComputedStyle(document.getElementById('acctBox')).display")) !== "none");
-      check("B. 未登录弹登录框",
-        (await c.eval("getComputedStyle(document.getElementById('loginMask')).display")) !== "none");
+      check("B. 未登录显示登录页",
+        (await c.eval("getComputedStyle(document.getElementById('authScreen')).display")) !== "none");
       check("B. 未登录时业务接口 401",
         (await c.eval(`fetch('/api/projects').then(r=>r.status)`, true)) === 401);
 
       // 填表登录
       await c.eval(`document.getElementById('lgTenant').value='acct-test'`);
       await c.eval(`document.getElementById('lgUser').value='me'`);
-      await c.eval(`document.getElementById('lgPass').value='pw-me'`);
+      await c.eval(`document.getElementById('lgPass').value='StrongPw1!'`);
       await c.eval(`document.getElementById('lgGo').click()`);
       await sleep(2500);
 
-      const status = await c.eval("document.getElementById('lgStatus').textContent");
-      check("B. 登录成功提示", String(status).includes("成功"), String(status));
-      check("B. 登录后遮罩消失",
-        (await c.eval("getComputedStyle(document.getElementById('loginMask')).display")) === "none");
+      check("B. 登录后登录页消失",
+        (await c.eval("getComputedStyle(document.getElementById('authScreen')).display")) === "none");
       const bal = await c.eval("document.getElementById('acctBal').textContent");
       check("B. 余额显示 77.00 点", String(bal).includes("77.00"), String(bal));
-      const user = await c.eval("document.getElementById('acctUser').textContent");
-      check("B. 用户名显示", String(user).includes("acct-test"), String(user));
+      const user = await c.eval("document.getElementById('popUserSub').textContent");
+      check("B. 租户显示", String(user).includes("acct-test"), String(user));
       check("B. 登录后业务接口 200",
         (await c.eval(`fetch('/api/projects').then(r=>r.status)`, true)) === 200);
 
-      // 查厂商余额：反代不支持 → 必须明确说查不了，不编数字
-      await c.eval(`document.getElementById('btnVendorBal').click()`);
-      await sleep(2500);
-      const title = await c.eval("document.getElementById('acctBal').title");
+      // 查厂商余额：反代不支持 → 必须明确说查不了，不编数字（管理员才能查询）
+      const title = await c.eval("document.getElementById('acctBal').title || ''");
       check("B. 查厂商余额不编数字（反代不支持）",
         !/\d+\.\d+\s*(CNY|USD)/.test(String(title)), String(title).slice(0, 90));
 
       // 登出
-      await c.eval(`document.getElementById('btnLogout').click()`);
+      await c.eval(`document.getElementById('popAuthAction').click()`);
       await sleep(2000);
-      check("B. 登出后重新弹登录框",
-        (await c.eval("getComputedStyle(document.getElementById('loginMask')).display")) !== "none");
+      check("B. 登出后重新显示登录页",
+        (await c.eval("getComputedStyle(document.getElementById('authScreen')).display")) !== "none");
       check("B. 登出后业务接口又 401",
         (await c.eval(`fetch('/api/projects').then(r=>r.status)`, true)) === 401);
     });
   });
 } finally {
-  // 还原配置
+  // 还原配置并清理临时隔离目录
   if (hadCfg) {
     mkdirSync(cfgDir, { recursive: true });
     writeFileSync(cfg, readFileSync(cfgBak));
@@ -280,19 +269,7 @@ print('ok')
   if (!hadCfgDir && existsSync(cfgDir)) {
     try { rmdirSync(cfgDir); } catch {}
   }
-  // 清验收造的账户
-  try {
-    const cl = spawn(PY, ["-c", `
-import sys; sys.path.insert(0, r'${ROOT}')
-from webapp import identity as I
-I.init_db()
-with I._LOCK, I._conn() as c:
-    for t in ("sessions","credit_ledger","credits","users","tenants"):
-        c.execute(f"DELETE FROM {t} WHERE tenant_id='acct-test'")
-print('cleaned')
-`], { cwd: ROOT, stdio: "ignore" });
-    await new Promise((res) => cl.on("close", res));
-  } catch {}
+  try { rmSync(isoRoot, { recursive: true, force: true }); } catch {}
 }
 
 console.log("=".repeat(68));

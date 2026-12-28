@@ -39,6 +39,12 @@ def _make_looping_stream():
 
 
 def test_agent_sets_stop_reason_max_turns():
+    import pytest
+
+    import compiler_probe
+
+    if not compiler_probe.find_compiler(ROOT).is_file():
+        pytest.skip("需要真实编译器 bin/plc.exe")
     box = ToolBox(ROOT)
     box.register(Tool("noop", "no-op", {"type": "object", "properties": {}}, lambda: ToolResult(True, "ok")))
     events = []
@@ -48,6 +54,13 @@ def test_agent_sets_stop_reason_max_turns():
 
 
 def test_agent_sets_stop_reason_stream_error():
+    import pytest
+
+    import compiler_probe
+
+    if not compiler_probe.find_compiler(ROOT).is_file():
+        pytest.skip("需要真实编译器 bin/plc.exe")
+
     def bad_stream(_messages, _schemas):
         async def gen():
             if False:

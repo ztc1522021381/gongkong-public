@@ -88,8 +88,10 @@ def test_capabilities_reads_modules_config_and_is_public():
     assert by_id["plc"]["tier"] == "core"
     assert by_id["chip_eda"]["tier"] == "lab"
     assert by_id["chip_eda"]["enabled"] is False
-    assert cap["features"]["pdf_report"] is True
-    assert cap["features"]["tia_tags_import"] is True
+    lic = cap.get("license") or {}
+    lic_mods = set(lic.get("modules") or []) if lic.get("valid") else set()
+    assert cap["features"]["pdf_report"] is bool(lic.get("valid") and ("*" in lic_mods or "plc_pdf" in lic_mods))
+    assert cap["features"]["tia_tags_import"] is bool(lic.get("valid") and ("*" in lic_mods or "plc_pro" in lic_mods))
     assert "/api/capabilities" in api.PUBLIC_GET
     assert api.GET_ROUTE_PERMISSIONS["/api/capabilities"] == "public"
 

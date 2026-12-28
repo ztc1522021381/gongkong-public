@@ -199,7 +199,7 @@ def validate_spec_rules(spec: dict, *, tags: set[str] | None = None) -> tuple[li
     errors: list[str] = []
     warnings: list[str] = []
     if tags is None:
-        tags = {p.get("tag") for p in (spec.get("points") or []) if isinstance(p, dict) and p.get("tag")}
+        tags = {str(p.get("tag")) for p in (spec.get("points") or []) if isinstance(p, dict) and p.get("tag")}
     sv = spec.get("state_var") or "state"
     for key, kind in (("interlocks", "interlock"), ("safety", "safety")):
         for r in spec.get(key) or []:
@@ -297,7 +297,7 @@ def render_rule(structured: dict) -> str:
         cond += f" 持续 {hold / 1000:g}s"
     exp = structured.get("expect") or {}
     timing = {"next_cycle": "下一周期", "same_cycle": "同一周期", "within_ms": f"{exp.get('within_ms', 0)}ms 内"}.get(
-        exp.get("timing"), "下一周期"
+        str(exp.get("timing") or ""), "下一周期"
     )
     right = "、".join(_c(c) for c in (exp.get("all_of") or []))
     scope = structured.get("scope") or {"type": "any"}
@@ -462,9 +462,12 @@ def decide_verdict(
             mut = sc.get("mutants") or {}
             tried_raw = mut.get("tried")
             killed_raw = mut.get("killed")
-            valid_tried = isinstance(tried_raw, int) and not isinstance(tried_raw, bool)
-            valid_killed = isinstance(killed_raw, int) and not isinstance(killed_raw, bool)
-            if not valid_tried or not valid_killed:
+            if (
+                not isinstance(tried_raw, int)
+                or isinstance(tried_raw, bool)
+                or not isinstance(killed_raw, int)
+                or isinstance(killed_raw, bool)
+            ):
                 reasons.append("mutants_invalid:变异统计缺失或非整数（拒绝按 0 或假通过处理）")
             elif tried_raw <= 0:
                 reasons.append("mutants_not_tried:无法生成变异，用例判别力未验证")

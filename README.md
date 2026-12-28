@@ -146,7 +146,7 @@ PLC 的规则是**联锁**（触发条件 + 期望），嵌入式的规则是**�
 |---|---|
 | **通过** | 编译/校验成功；点表与代码一致；每条联锁与安全规则都是 `executed_pass`；场景用例全部 `pass`；变异自检每条 `killed≥1`；agent 正常收尾；编译器为真实文件且哈希已记录 |
 | **未通过** | 任一规则 `executed_fail`，或校验失败，或点表不一致，或场景用例 fail |
-| **未判定** | 任一规则 `unparseable` / `uncovered`；或编译器缺失/为 LFS 指针；或场景用例缺失；或运行超时录播；或点表读失败 |
+| **未判定** | 任一规则 `unparseable` / `uncovered`；或编译器缺失/为 LFS 指针；或场景用例缺失；或运行超时；或点表读失败 |
 
 **未判定不得计入通过率的分子，界面也不得显示绿色「通过」。**
 
@@ -541,10 +541,10 @@ gongkong/
 - 阈值自搜索只是阈值搜索：训练数据只有 4 段、分辨力不足（见第 6 节），不能证明大模型比随机调参更好
 - **独立联锁/安全判定需要绑定项目点表**：控制台与 `--project <id>` / `PLC_LAB_PROJECT` 会绑定；
   不绑定的临时任务里 `simulate_st` 会明确回「独立判定未执行」，verdict = 未判定
-- 录播（agent 超时后回放上一次历史）映射到结论模型的「未判定」，不进通过率分母
+- **超时不回放旧记录**：Agent 超时直接判「未判定」并给出原因，不再沿用历史结果
 - **没有现场预警证据**：在满足「带时间戳的真实测点入库、事先冻结人工基线与盲测协议、盲测 ≥ 人工基线」三项之前，
   趋势页强制保留「演示」徽章，对外不写「自我改进」作为能力承诺
-- 仅 Windows 验证过（PowerShell 5.1 + Python 3.12）
+- 主要在 Windows 验证（PowerShell 5.1+ / Python 3.13.15；`pyproject.toml` 声明 `requires-python >= 3.11`；Pro 预编译二进制为 `cp313`）
 
 ---
 
@@ -588,21 +588,21 @@ gongkong/
 - [x] 无 `write_plc` 类工具
 - [x] Host 白名单 + `/api/run` ticket
 
-### 实测数字
+### 实测数字（v0.18.8+）
 
 ```
-pytest                    547 passed
+pytest                    788 passed（完整源码态；以当前 CI/本地实测为准）
 ruff check .              All checks passed
-tools/check_governance.py OK (11 entry points, 206 inventoried tools, 70 py files)
+ruff format --check .     All files formatted
+tools/check_governance.py OK (11 entry points, 206 inventoried tools)
+tools/check_layers.py     OK (0 allowlisted legacy edges)
+tools/check_no_silent_except.py OK (0 in gk/)
 selftest.py               12/12 通过（编译器 sha256=26b8a0f8…）
-test_bridge.py            8/8 通过
 tools/check_cases.py      22 条用例全绿 · 变异 62/217 · 19 条联锁全覆盖
 tools/check_undetermined.py  4 个项目全部 undetermined，工具文案无「仿真通过」
-tools/e2e_check.py        12/12 通过（Host 白名单 / 三道写校验 / ticket 单次使用 / 接受闸门 / 审计）
+tools/e2e_check.py        28 项通过（Host 白名单 / 三道写校验 / ticket / 越权与注入）
 tools/check_direction_extensibility.py  10/10（新增方向只加目录，未改内核）
-tools/check_stage2.py     20/20（前端模块可取、路径越界被拒、产物读写）
-tools/check_browser.mjs   42/42（无头浏览器实测：渲染器、面板、方向切换）
-tools/check_stage3_isolation.py  8/8（阶段 3 期间内核改动数 = 0）
+tools/check_stage3_isolation.py  基线 v18.8（监控此后判定链与金样例改动）
 tests/test_golden_verdict_chain.py  25 项（判定链金样例）
 tests/test_embedded_direction.py    37 项（需求四态 / 三态 / 输出解析 / 寄存器查询）
 tests/test_embedded_samples.py      25 项（金样例结构完整性）
@@ -631,16 +631,17 @@ tests/test_embedded_renode.py       17 项（Renode 接入契约）
 
 ## 10. 环境
 
-- Windows 10/11 + Python 3.10~3.12
-- `pip install llvmlite openai rich pyyaml`（跑测试另需 `pytest`）
+- Windows 10/11 或 Linux x64 + Python `>= 3.11`（实测 `3.13.15`；Open-Core 预编译 `gk_pro` 二进制为 `cp313`）
+- `pip install -r requirements.txt`（含 `cryptography`、`llvmlite`、`openai`；开发测试另需 `pytest`）
 - `.env` 只给 Python 侧看；`proxy.py` 调 DSH 时会把 `DEEPSEEK_*` 从子进程环境里剔掉，否则 DSH 会拒绝启动（它只允许启动环境设置这些变量）
 - 测试：`python -m pytest tests -q`（不需要 `plc.exe`）；`python test_bridge.py` 需要 `.venv` + 编译器
 
 ---
 
-## 10.1 许可证
+## 10.1 许可证（Open-Core 混合许可）
 
-MIT，见 [LICENSE](LICENSE)。
+- 公开混合仓（`gongkong-public`）：除 `gk_pro/` 外适用根目录 **MIT**（见 [LICENSE](LICENSE)）；`gk_pro/` 预编译二进制独立适用 `gk_pro/LICENSE` 专有商业许可。
+- `RuSTy`（`plc.exe` + `iec61131std.dll`）等第三方声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 ---
 

@@ -51,9 +51,9 @@ DEFAULT_TENANT = "default"
 SESSION_TTL = 12 * 3600.0  # 12 小时
 SESSION_COOKIE = "dsh_session"
 
-# 口令哈希：PBKDF2-HMAC-SHA256，迭代数取 OWASP 2023 建议的 600k 的 1/10
-# （内网工具，兼顾强度与登录延迟；可在部署时用 DSH_PBKDF2_ROUNDS 调高）
-PBKDF2_ROUNDS = int(os.environ.get("DSH_PBKDF2_ROUNDS", "200000"))
+# 口令哈希：PBKDF2-HMAC-SHA256，默认取 OWASP 2023 建议的 600,000 轮
+# （内嵌轮数支持平滑升级；可在部署时用 DSH_PBKDF2_ROUNDS 调整）
+PBKDF2_ROUNDS = int(os.environ.get("DSH_PBKDF2_ROUNDS", "600000"))
 
 _LOCK = threading.Lock()
 

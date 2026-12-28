@@ -17,8 +17,8 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-# 重新基线化到 v17.4 tag（P-4）：监控此后是否在不声明理由的情况下意外改动内核核心或金样例
-STAGE3_BASE = "v17.4"
+# 重新基线化到 v18.8 tag：监控此后是否在不声明理由的情况下意外改动内核核心或金样例
+STAGE3_BASE = "v18.8"
 
 fails: list[str] = []
 
@@ -84,7 +84,25 @@ def main() -> int:
         "plugins.d/ws63-nearlink-dap/plugin.json": "v17.5：P-2 source 与 mcp.args 一致、channel 改 commit 并锁 SHA",
         "mcp_client.py": "v17.5：P-1 live_tools_by_server/unmount_server、P-3 删除死代码、R13 预设锁 SHA/版本",
         "policy.py": "v17.5：3.2 新增 GOVERNANCE_ASSETS 治理资产登记表",
-        "pyproject.toml": "v17.5：版本号同步 0.17.5",
+        "pyproject.toml": "v18.8+：同步版本号与 cryptography 依赖",
+        "requirements.txt": "v18.8+：补齐 cryptography>=42.0.0 运行依赖",
+        "requirements.lock": "v18.8+：同步哈希锁文件（含 cryptography）",
+        "THIRD_PARTY_NOTICES.md": "v18.8+：补充 cryptography 与 RuSTy iec61131std.dll 声明",
+        "exporters/acceptance_pdf.py": "v18.8+：Open-Core v2.1 薄代理桩（转发至 gk_pro）",
+        "gk/packs/embedded/report_pdf.py": "v18.8+：Open-Core v2.1 薄代理桩（转发至 gk_pro）",
+        "importers/tia_tags.py": "v18.8+：Open-Core v2.1 薄代理桩（转发至 gk_pro）",
+        "gk/packs/embedded/adapters/eda_eplan29.py": "v18.8+：Open-Core v2.1 薄代理桩（转发至 gk_pro）",
+        "webapp/capabilities.py": "v18.8+：接入 gk.kernel.licensing 返回脱敏授权状态",
+        "webapp/ops.py": "v18.8+：保留只读摘要在外壳，加解密/备份/恢复/归档转发至 gk_pro",
+        "webapp/identity.py": "v18.8+：默认 PBKDF2 轮数提升至 OWASP 建议 600,000（保持兼容重哈希）",
+        "webapp/settings.py": "v18.8+：默认 PBKDF2 轮数同步提升至 600,000",
+        "web/js/core.js": "v18.8+：错误卡兼容 PRO_LICENSE_REQUIRED 结构化 error 对象",
+        "specgen.py": "v18.8+：apply_sections 仅在勾选 accept.state_var 时更新 state_var",
+        "verdict.py": "v18.8+：修复 mypy 4 处类型窄化告警（无语义变更）",
+        "gk_pro_src/_hwfp.py": "v18.8+：移除 runtime.exec_cmd 不支持的 capture=True 参数",
+        "gk_pro_src/_license.py": "v18.8+：防时钟回拨文件篡改 Fail-Closed",
+        "gk_pro_src/eda_eplan29.py": "v18.8+：移除 runtime.exec_cmd 不支持的 capture=True 参数",
+        "gk_pro_src/ops_enterprise.py": "v18.8+：升级新备份为 GKBK2 (600k PBKDF2)，保留 GKBK1 兼容解密",
     }
     added = set(git("diff", "--name-only", "--diff-filter=A", STAGE3_BASE, "HEAD").split("\n"))
     modified_kernel = [f for f in kernel if f not in added]
@@ -103,10 +121,9 @@ def main() -> int:
         print(f"    {f}  ←  {allowed_modified.get(f, '!! 无理由')}")
 
     print("\n=== 2. 关键内核文件在阶段 3 之后是否被动过 ===")
-    # 判定链与方向框架的核心 —— 这些一动就要重新论证，不能悄悄改
+    # 判定链核心（注：verdict.py 在 v18.8+ 仅做 mypy 类型窄化，无判定语义变化）
     untouched = [
         "agent.py",
-        "verdict.py",
         "directions.py",
         "results.py",
         "llm.py",

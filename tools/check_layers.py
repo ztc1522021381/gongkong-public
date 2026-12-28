@@ -27,7 +27,19 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-EXCLUDED_TOP = {".venv", "out", "tests", "tools", "dsh-plugin", "__pycache__", ".git", "node_modules"}
+EXCLUDED_TOP = {
+    ".venv",
+    "out",
+    "tests",
+    "tools",
+    "dsh-plugin",
+    "__pycache__",
+    ".git",
+    "node_modules",
+    "dist_pro_binaries",
+    "gk_pro",
+    "build",
+}
 
 # rel_posix_path -> (layer_number, pack_name_or_None)
 LAYERS: dict[str, tuple[int, str | None]] = {

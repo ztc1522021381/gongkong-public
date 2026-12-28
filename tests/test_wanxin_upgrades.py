@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from tests._pro_test_util import require_pro_module  # noqa: E402
 from webapp import api, identity, ops, server  # noqa: E402
 
 
@@ -107,15 +108,29 @@ def test_must_change_lifecycle_and_enforcement(isolated_db):
 
 
 def test_encrypted_backup_roundtrip_and_tamper(isolated_db):
+    require_pro_module("enterprise_gov")
     tmp_path, db = isolated_db
     with pytest.raises(ValueError):
         ops.encrypt_bytes(b"hello", "short")
 
     secret = "super-secret-backup-key-2026"
     ct = ops.encrypt_bytes(b"sqlite-payload-demo", secret)
-    assert ct.startswith(ops.MAGIC_V1)
+    assert ct.startswith(ops.MAGIC_V2)
     assert b"sqlite-payload-demo" not in ct
     assert ops.decrypt_bytes(ct, secret) == b"sqlite-payload-demo"
+
+    # Verify backward-compatible decryption of legacy GKBK1 (100k rounds) backups
+    import hmac
+    import secrets
+
+    from gk_pro import ops_enterprise
+
+    salt, nonce = secrets.token_bytes(16), secrets.token_bytes(16)
+    enc_k, mac_k = ops_enterprise._derive_keys(secret, salt, rounds=ops_enterprise._KDF_ROUNDS_V1)
+    ct_v1 = ops_enterprise._xor_ctr(b"legacy-v1-payload", enc_k, nonce)
+    tag_v1 = hmac.new(mac_k, ops.MAGIC_V1 + salt + nonce + ct_v1, hashlib.sha256).digest()
+    blob_v1 = ops.MAGIC_V1 + salt + nonce + tag_v1 + ct_v1
+    assert ops.decrypt_bytes(blob_v1, secret) == b"legacy-v1-payload"
 
     with pytest.raises(ValueError):
         ops.decrypt_bytes(ct, "wrong-secret-backup-key")
@@ -138,6 +153,7 @@ def test_encrypted_backup_roundtrip_and_tamper(isolated_db):
 
 
 def test_daily_immutable_audit_csv_archive(isolated_db):
+    require_pro_module("enterprise_gov")
     tmp_path, db = isolated_db
     yesterday_ts = time.time() - 86400 * 2
     y_day = time.strftime("%Y-%m-%d", time.gmtime(yesterday_ts))
@@ -236,6 +252,7 @@ def test_p1_1_lockout_expiry_resets_counter_and_disabled_precedes_lock(isolated_
 
 
 def test_p1_3_backup_error_leaves_no_plaintext_tmp_file(isolated_db, monkeypatch):
+    require_pro_module("enterprise_gov")
     tmp_path, db = isolated_db
     out_dir = tmp_path / "backups"
     orig_read_bytes = Path.read_bytes

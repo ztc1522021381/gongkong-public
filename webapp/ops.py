@@ -19,6 +19,7 @@ from . import identity as _identity
 ROOT = Path(__file__).resolve().parent.parent
 MODULE_ID = "enterprise_gov"
 MAGIC_V1 = b"GKBK1"
+MAGIC_V2 = b"GKBK2"
 _MIN_KEY_LEN = 12
 _ALERT_LOCK = threading.Lock()
 _LAST_ALERT_TS: dict[str, float] = {}

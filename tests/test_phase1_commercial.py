@@ -27,6 +27,7 @@ import verdict as V  # noqa: E402
 from exporters import acceptance_pdf  # noqa: E402
 from gk.packs.plc import iec_std_fbs  # noqa: E402
 from importers import tia_tags  # noqa: E402
+from tests._pro_test_util import require_pro_module  # noqa: E402
 from webapp import api  # noqa: E402
 
 
@@ -105,6 +106,7 @@ def _sample_acceptance(*, verdict_val: str = "pass", title_xss: str = "") -> tup
 
 # ------------------------------------------------------------ PDF Exporter ---
 def test_pdf_report_escapes_xss_and_rejects_tampered_acceptance():
+    require_pro_module("plc_pdf")
     pkg, spec, trace = _sample_acceptance(verdict_val="undetermined", title_xss='<script>alert("xss")</script>')
     html = acceptance_pdf.render_acceptance_html(pkg, spec=spec, trace=trace)
     assert "<script>" not in html
@@ -122,6 +124,7 @@ def test_pdf_report_escapes_xss_and_rejects_tampered_acceptance():
 
 
 def test_pdf_report_html_and_real_pdf_export(tmp_path):
+    require_pro_module("plc_pdf")
     pkg, spec, trace = _sample_acceptance(verdict_val="pass")
     res_html = acceptance_pdf.export_acceptance_pdf(pkg, spec=spec, trace=trace, fmt="html", verify_hash=True)
     assert res_html["ok"] is True
@@ -185,6 +188,7 @@ def _make_minimal_xlsx(rows: list[list[str]]) -> bytes:
 
 
 def test_tia_importer_parses_csv_gbk_and_xlsx_and_preserves_manual_fields():
+    require_pro_module("plc_pro")
     csv_text = (
         "Name;Path;Data Type;Logical Address;Comment\n"
         "StartBtn;Default;%BOOL;%I0.0;启动按钮\n"
@@ -243,6 +247,7 @@ def test_tia_importer_parses_csv_gbk_and_xlsx_and_preserves_manual_fields():
 
 
 def test_tia_importer_rejects_zip_traversal():
+    require_pro_module("plc_pro")
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as zf:
         zf.writestr("../evil.xml", "<x/>")

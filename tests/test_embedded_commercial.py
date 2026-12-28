@@ -27,6 +27,8 @@ from webapp import api as web_api
 from webapp import flash_approvals as FA
 from webapp import identity as I
 
+from tests._pro_test_util import has_pro_module, require_pro_module
+
 SAMPLE_IOC = """#MicroXplorer Configuration settings - do not modify
 MxCube.Version=6.11.0
 ProjectManager.ProjectName=motor_ctrl_f407
@@ -217,6 +219,7 @@ def test_import_platformio_ini_and_non_destructive_merge() -> None:
 
 
 def test_embedded_report_html_escaping_and_flash_section() -> None:
+    require_pro_module("embedded_pdf")
     pkg = _make_sample_embedded_pkg(verdict=V.PASS, with_xss=True)
     flash_rec = {
         "id": "flash-abc123",
@@ -249,6 +252,7 @@ def test_embedded_report_html_escaping_and_flash_section() -> None:
 
 
 def test_embedded_report_rejects_tampered_content_sha256() -> None:
+    require_pro_module("embedded_pdf")
     pkg = _make_sample_embedded_pkg(verdict=V.FAIL)
     pkg["verdict"] = V.PASS  # Tamper verdict without recomputing content_sha256
     with pytest.raises(PermissionError, match="content_sha256"):
@@ -256,6 +260,7 @@ def test_embedded_report_rejects_tampered_content_sha256() -> None:
 
 
 def test_embedded_report_pdf_honest_fallback_when_browser_missing(tmp_path: Path) -> None:
+    require_pro_module("embedded_pdf")
     from gk_pro import embedded_pdf as pro_emb_pdf
 
     pkg = _make_sample_embedded_pkg(verdict=V.PASS)
@@ -360,10 +365,11 @@ def test_embedded_api_routes_and_permissions() -> None:
     assert imp_res["applied"] is False
     assert imp_res["mcu"] == "STM32F407VGT6"
 
-    pkg = _make_sample_embedded_pkg(verdict=V.PASS)
-    pdf_res = web_api.embedded_report_pdf({"acceptance": pkg, "format": "html", "_ctx": eng_ctx})
-    assert pdf_res["rendered_as"] == "html"
-    assert pdf_res["report_sha256"]
+    if has_pro_module("embedded_pdf"):
+        pkg = _make_sample_embedded_pkg(verdict=V.PASS)
+        pdf_res = web_api.embedded_report_pdf({"acceptance": pkg, "format": "html", "_ctx": eng_ctx})
+        assert pdf_res["rendered_as"] == "html"
+        assert pdf_res["report_sha256"]
 
 
 def test_flash_approve_api_enforces_mobile_view_hash_and_physical_safety(tmp_path: Path) -> None:

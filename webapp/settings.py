@@ -29,7 +29,7 @@ class PlatformSettings:
     default_role: str = "user"
     allow_role_switch: bool = False
     allowed_hosts: tuple[str, ...] = ("127.0.0.1", "localhost", "::1", "[::1]")
-    pbkdf2_rounds: int = 200000
+    pbkdf2_rounds: int = 600000
     compiler_sha256: str = ""
     linux_plc_sha256: str = ""
     require_compiler_hash: bool = False
@@ -66,9 +66,9 @@ class PlatformSettings:
         )
         hosts = tuple(dict.fromkeys(("127.0.0.1", "localhost", "::1", "[::1]", *extra_hosts)))
         try:
-            rounds = max(100_000, int(os.environ.get("DSH_PBKDF2_ROUNDS", "200000")))
+            rounds = max(100_000, int(os.environ.get("DSH_PBKDF2_ROUNDS", "600000")))
         except ValueError:
-            rounds = 200_000
+            rounds = 600_000
 
         def _pos_int(name: str, default: int, lo: int = 1, hi: int = 1024) -> int:
             raw = os.environ.get(name)

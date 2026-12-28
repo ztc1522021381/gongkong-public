@@ -189,19 +189,21 @@ async function main() {
     check("渲染器覆盖 10 种类型",
       types === "acceptance,code,diagram,diff,file,log,markdown,table,timeseries,verdict", types);
 
-    // 4. 方向与模型下拉
+    // 4. 方向与模型下拉（按 /api/capabilities 的 enabled_modules 与 /api/directions 交叉计算真值）
+    const caps = await (await fetch(`${base}/api/capabilities`)).json();
+    const enabledSet = new Set(Array.isArray(caps.enabled_modules) ? caps.enabled_modules : []);
+    const dirs = await (await fetch(`${base}/api/directions`)).json();
+    const allDirs = dirs.directions || [];
+    const expectedDirs = enabledSet.size ? allDirs.filter((d) => enabledSet.has(d.id)) : allDirs;
+    const effDirs = expectedDirs.length ? expectedDirs : allDirs;
     const nDir = await c.eval("document.querySelectorAll('#dirSel option').length");
-    check("方向下拉 3 项", nDir === 3, String(nDir));
+    check("方向下拉数量与启用模块一致", nDir === effDirs.length, `实测 ${nDir}，期望 ${effDirs.length}`);
     const nModel = await c.eval("document.querySelectorAll('#modelSel option').length");
     check("模型下拉有认证清单", nModel >= 1, String(nModel));
-    // 禁用数 = 后端给的 building 方向数。写死 2 是阶段 2 的状态
-    // （当时 embedded 与 chem 都是 building）；嵌入式已 available，只剩 chem。
-    // 从 /api/directions 读真值，不写死 —— 否则每上架一个方向就要改这里。
-    const dirs = await (await fetch(`${base}/api/directions`)).json();
-    const nBuilding = (dirs.directions || []).filter((d) => d.status !== "available").length;
+    const nBuilding = effDirs.filter((d) => d.status !== "available").length;
     const dis = await c.eval("Array.from(document.querySelectorAll('#dirSel option')).filter(o=>o.disabled).length");
-    check("建设中方向被禁用（数量与后端一致）", dis === nBuilding,
-          `禁用 ${dis} 个，后端 building ${nBuilding} 个`);
+    check("建设中方向被禁用（数量与启用方向一致）", dis === nBuilding,
+          `禁用 ${dis} 个，启用方向中 building ${nBuilding} 个`);
 
     // 5. 面板折叠
     check("结果面板默认收起", (await c.eval("!document.getElementById('resultPanel').classList.contains('open')")) === true);
@@ -300,7 +302,7 @@ print('ok')
 
     // 10. 切方向：建设中方向禁用运行按钮
     // 找第一个 building 方向（写死 embedded 会失效 —— 它已经 available 了）
-    const building = (dirs.directions || []).find((d) => d.status !== "available");
+    const building = effDirs.find((d) => d.status !== "available");
     if (building) {
       await c.eval(`S.direction='${building.id}'; applyDirection(); 0`);
       check(`切到建设中方向「${building.id}」后 Agent 按钮禁用`,
